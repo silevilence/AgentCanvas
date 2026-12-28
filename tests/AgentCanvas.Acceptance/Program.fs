@@ -1,0 +1,21 @@
+module AgentCanvas.Acceptance.Program
+
+open System
+open System.IO
+
+[<EntryPoint; STAThread>]
+let main args =
+    let root () =
+        let isolated = Path.Combine(AppContext.BaseDirectory,"TestData",Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory(isolated).FullName
+    try
+        match args with
+        | [|"prepare"|] ->
+            let sample = Sample.prepare (root())
+            printfn "Prepared %s and %s, %dx%d annotated bitmap." sample.A.Title sample.B.Title sample.Annotated.Items[0].SourceW sample.Annotated.Items[0].SourceH
+            0
+        | [|"host";exe;"--allow-synthetic-edit"|] -> Host.run (Path.GetFullPath exe) (root())
+        | _ -> eprintfn "Pass host <codex.exe> --allow-synthetic-edit to run an isolated live test, or prepare to verify the local sample."; 1
+    with e ->
+        eprintfn "%s" (Text.RegularExpressions.Regex.Replace(e.Message,@"(AC-R[OW]-)?[A-Fa-f0-9]{48}","[redacted]"))
+        1

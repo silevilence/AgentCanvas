@@ -1,0 +1,9 @@
+read_canvas completed=True png=True
+create_canvas completed=True png=True
+create_canvas completed=True png=True
+apply_changes completed=True png=True
+CODE=22646
+RECT=[A]
+PUZZLE=[B]
+ANSWER=[C]
+matched=True
