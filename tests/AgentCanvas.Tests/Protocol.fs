@@ -393,3 +393,48 @@ let T22_annotation_coordinates_and_composition () = scenario (fun w c -> task {
     Assert.Equal(moved.X+1440.,endPoint.X,3)
     Assert.Equal(moved.Y+810.,endPoint.Y,3)
 })
+
+[<Fact>]
+let T23_copy_frozen_without_later_objects () =
+    let root = newStore()
+    scenarioAt root (fun w c -> task {
+        let tile = find "tile_rect" w |> center w
+        drag w tile (at w 200. 200.)
+        let old = w.Share()
+        let a = w.Document.Items[0]
+        drag w tile (at w 550. 280.)
+        let original = w.Document
+        let duplicate () = call c "copy_canvas" ["canvas_id",old]
+        use locked = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={root}/canvas.db;Pooling=False")
+        locked.Open()
+        use tx = locked.BeginTransaction()
+        let! failure = duplicate()
+        rejected failure
+        tx.Rollback()
+        Assert.Single(w.Recent) |> ignore
+        let! reply = duplicate()
+        good reply
+        let info = json reply
+        for forbidden in [old;original.Id;a.Id;original.Items[1].Id] do Assert.DoesNotContain(forbidden,body reply)
+        let edit,view = info["editId"].GetValue<string>(),info["readId"].GetValue<string>()
+        Assert.Equal(2,w.Recent.Length)
+        Assert.Contains("副本",w.Recent[0].Name)
+        Assert.Equal(original,w.Document)
+        let! wrong = change c edit 1 [|del a.Id|]
+        rejected wrong
+        let! updated = change c edit 1 [|addRect 840|]
+        good updated
+        Assert.Equal(original,w.Document)
+        w.Revoke old
+        let! noMore = duplicate()
+        rejected noMore
+        Assert.True(w.OpenId view)
+        Assert.Single(w.Document.Items) |> ignore
+        Assert.Equal(a.X,w.Document.Items[0].X)
+        Assert.True(w.OpenId edit)
+        Assert.Equal(840.,w.Document.Items[1].X)
+        let! again = change c edit w.Document.Version [|del w.Document.Items[1].Id|]
+        good again
+        w.OpenDocument original.Id
+        Assert.Equal(original,w.Document)
+    })

@@ -47,6 +47,10 @@ module Scene =
     let rec clone (o:Item) =
         {o with Id=id(); Children=Array.map clone o.Children}
 
+    let duplicate (doc:Document) =
+        let title = doc.Title.Substring(0,min 74 doc.Title.Length) + " · 副本"
+        {empty title with Items=Array.map clone doc.Items}
+
     let rec depth (o:Item) =
         if o.Children.Length=0 then 1 else 1 + (o.Children |> Array.map depth |> Array.max)
 

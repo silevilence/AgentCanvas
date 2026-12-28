@@ -15,7 +15,7 @@ open Avalonia.FuncUI.Types
 
 type Command =
     | Documents | New | Retry | Pair | Share | Step of redo:bool
-    | ToggleLock | ReplaceImage | RemoveImage | InsertImage | CopyImage
+    | ToggleLock | ReplaceImage | RemoveImage | InsertImage | CopyImage | CopyDocument
 
 open Widgets
 
@@ -41,7 +41,9 @@ module Shell =
                                     button "mcp" mcp "spark" mcp false false true (fun () -> dispatch Pair)
                                     sep()
                                     button "copyImage" "预览并复制 Ctrl+Shift+C" "copy" "复制图片" false false true (fun () -> dispatch CopyImage)
-                                    if readOnly then heading "只读快照" 14.
+                                    if readOnly then
+                                        heading "只读快照" 14.
+                                        button "copyDocument" "在独立的副本上修改" "copy" "编辑副本" false true true (fun () -> dispatch CopyDocument)
                                     else button "share" "分享与授权" "share" "复制 ID" false true true (fun () -> dispatch Share)
                                 ]
                             ]
@@ -111,6 +113,7 @@ type MainWindow(root:string) as this =
             store.Save d
             d
     let mutable readOnly = false
+    let mutable readToken = ""
     let histories = Collections.Generic.Dictionary<string,History>()
     let history key =
         match histories.TryGetValue key with
@@ -213,6 +216,7 @@ type MainWindow(root:string) as this =
         match store.Resolve(value.Trim()) with
         | Some(snapshot,editable) when not unsaved ->
             readOnly <- not editable
+            readToken <- if editable then "" else value.Trim()
             doc <- snapshot
             board.Reset()
             board.Fit()
@@ -284,6 +288,15 @@ type MainWindow(root:string) as this =
         | Retry -> this.Retry()
         | _ when unsaved -> this.Retry()
         | Share -> this.Sharing()
+        | CopyDocument ->
+            try
+                match store.Resolve readToken with
+                | Some(source,false) ->
+                    let copy = Scene.duplicate source
+                    store.Save copy
+                    this.OpenDocument copy.Id
+                | _ -> this.Notify "只读授权已撤销。"
+            with :? Microsoft.Data.Sqlite.SqliteException -> this.Notify "创建副本失败，请检查本机存储。"
         | InsertImage -> this.Paste(true,false)
         | ReplaceImage -> this.Paste(false,true)
         | ToggleLock | RemoveImage when not readOnly ->

@@ -159,6 +159,14 @@ type CanvasTools(store:Store,editor:EditorHooks) =
             editor.OnCommit before after
             answer)
 
+    [<McpServerTool(Name="copy_canvas",Destructive=false,OpenWorld=false);
+      Description("Make an independent editable copy of exactly the authorized version for demonstrating on a read-only drawing. Keep editId private. Tell the user that this is a copy and give only its readId and optional PNG.")>]
+    member _.Copy(canvas_id:string,ct:CancellationToken,
+                  [<Optional; DefaultParameterValue(true)>] image:bool) =
+        run ct (fun () ->
+            let source,_ = resolve canvas_id
+            deliver (Scene.duplicate source) image true)
+
     [<McpServerTool(Name="read_canvas",ReadOnly=true,OpenWorld=false);
       Description("Read an authorized local drawing. output: both (default), objects or image (PNG). object_id limits the result to a single object. Use scale 0.5 for a thumbnail. Map a returned image pixel to original coordinates: x=(px/scale+offsetX-sourceX)/sourceScaleX. Likewise for y.")>]
     member _.Read(canvas_id:string, ct:CancellationToken,
