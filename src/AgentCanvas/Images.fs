@@ -17,11 +17,11 @@ module Images =
         let key = store.PutImage(Rendering.png bitmap)
         let create background =
             { Scene.shape "image" with W=r.Width; H=r.Height; Weight=0.; Asset=key
-                                       Background=background; Locked=background }
+                                       Background=background; Locked=background; SourceW=dims.Width; SourceH=dims.Height }
         match old with
         | Some item when replace && not item.Locked ->
             doc.Items |> Array.map (fun o ->
-                if o.Background then { o with Asset=key; W=r.Width; H=r.Height } else o)
+                if o.Background then { o with Asset=key; W=r.Width; H=r.Height; SourceW=dims.Width; SourceH=dims.Height } else o)
         | None when not replace -> Array.append [|create true|] doc.Items
         | Some item when not replace ->
             let image = create false |> Scene.centered (Scene.bounds item).Center

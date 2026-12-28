@@ -32,49 +32,120 @@ module Commands =
         | true,_ -> s
         | _ -> fail "颜色无效，请使用 #RRGGBB。"
 
-    let createItem (fields:JsonObject) =
-        if isNull fields then fail "图形不能为空。"
-        let kind = str fields "kind" "rect"
-        if kind<>"rect" then fail "未知图形类型。"
-        let baseItem = Scene.rectangle (number fields "x" 0.) (number fields "y" 0.)
-        { baseItem with
-            W=number fields "width" baseItem.W |> positive "width" 100000.
-            H=number fields "height" baseItem.H |> positive "height" 100000.
-            Stroke=str fields "stroke" baseItem.Stroke |> color
-            Fill=str fields "fill" baseItem.Fill |> color
-            Weight=number fields "weight" 2. |> positive "weight" 64. }
-
-    let create title (items:JsonObject array) =
-        if isNull items || items.Length>2000 then fail "items 应为数组，最多 2000 项。"
-        if String.IsNullOrWhiteSpace title || title.Length>80 then fail "标题应为 1 到 80 个字符。"
-        { Scene.empty title with Items=Array.map createItem items }
-
     let validateKeys (allowed:string list) (fields:JsonObject) =
         for pair in fields do
             if not (List.contains pair.Key allowed) then fail $"不支持字段 {pair.Key}。"
 
-    let updateItem (fields:JsonObject) (o:Item) =
-        if o.Kind<>"rect" then fail "暂不支持修改此类对象。"
-        validateKeys ["op";"id";"x";"y";"width";"height";"stroke";"weight";"fill"] fields
-        { o with
-            X=number fields "x" o.X
-            Y=number fields "y" o.Y
-            W=number fields "width" o.W |> positive "width" 100000.
-            H=number fields "height" o.H |> positive "height" 100000.
-            Stroke=str fields "stroke" o.Stroke |> color
-            Fill=str fields "fill" o.Fill |> color
-            Weight=number fields "weight" o.Weight |> positive "weight" 64. }
+    // Items are stored in canvas coordinates. MCP drawing instructions on an
+    // annotated image always refer to original pixels, independent of the view.
+    type Space =
+        { Left:float; Top:float; K:float; Width:int; Height:int }
+        member s.ToX value = s.Left + value*s.K
+        member s.ToY value = s.Top + value*s.K
+        member s.X value = (value-s.Left)/s.K
+        member s.Y value = (value-s.Top)/s.K
+    let plain = {Left=0.;Top=0.;K=1.;Width=0;Height=0}
+    let space (items:Item array) =
+        match items |> Array.tryFind (fun o -> o.Background && o.SourceW>0) with
+        | None -> plain
+        | Some o -> {Left=o.X;Top=o.Y;K=o.W/float o.SourceW;Width=o.SourceW;Height=o.SourceH}
+
+    let private samples (s:Space) (fields:JsonObject) =
+        let read (value:JsonNode) =
+            match value with
+            | :? JsonValue as n ->
+                match n.TryGetValue<double>() with
+                | true,v when Double.IsFinite v && abs v<=1000000. -> v
+                | _ -> fail "笔迹坐标必须是有效数字。"
+            | _ -> fail "笔迹坐标必须是数字。"
+        match fields["points"] with
+        | :? JsonArray as points when points.Count>0 && points.Count<=20000 ->
+            [| for point in points do
+                   match point with
+                   | :? JsonArray as pair when pair.Count=2 -> Avalonia.Point(s.ToX (read pair[0]),s.ToY (read pair[1]))
+                   | _ -> fail "每个点应为 [x,y]。" |]
+        | _ -> fail "每笔需要 1 到 20000 个点。"
+
+    let private itemFields =
+        [ "op";"kind";"x";"y";"x2";"y2";"width";"height";"stroke";"fill";"weight";"points";"text";"fontSize" ]
+
+    let private parseItem (s:Space) (fields:JsonObject) (original:Item option) =
+        if isNull fields then fail "图形不能为空。"
+        let existing = original.IsSome
+        let kind = match original with Some old -> old.Kind | _ -> str fields "kind" "rect"
+        if not (List.contains kind ["circle";"rect";"diamond";"line";"arrow";"both";"tri";"star";"hex";"cloud";"cylinder";"chat";"text";"note";"pen";"high";"num"]) then
+            fail $"不支持绘制 {kind}。"
+        let scaled key fallback = s.K * positive key 100000. (number fields key (fallback/s.K))
+        let has key = fields.ContainsKey key
+        let o =
+            match original with
+            | Some old -> old
+            | None ->
+                let shape = Scene.shape kind
+                { shape with X=s.Left;Y=s.Top;W=shape.W*s.K;H=shape.H*s.K
+                             Fill=(if s.Width>0 && List.contains kind ["circle";"rect";"diamond"] then "#00000000" else shape.Fill)
+                             Weight=shape.Weight*s.K; FontSize=shape.FontSize*s.K }
+        let o =
+            { o with
+                Stroke=str fields "stroke" o.Stroke |> color
+                Fill=str fields "fill" o.Fill |> color
+                Weight=if has "weight" then s.K * positive "weight" 64. (number fields "weight" 0.) else o.Weight }
+        let x coord = number fields "x" (s.X coord) |> s.ToX
+        let y coord = number fields "y" (s.Y coord) |> s.ToY
+        if not (Scene.isSegment o) && (has "x2" || has "y2") then fail "仅线段支持 x2 和 y2。"
+        if kind<>"pen" && has "points" then fail "仅笔迹支持 points。"
+        if not (Scene.hasText o || kind="num") && (has "text" || has "fontSize") then fail "该图形不支持文字。"
+        if Scene.isSegment o then
+            if has "width" || has "height" then fail "线段请用起点 x,y 与终点 x2,y2。"
+            let a,b =
+                if existing then
+                    let pts = Scene.vertices o
+                    pts[0],Array.last pts
+                else Avalonia.Point(s.Left,s.Top),Avalonia.Point(s.Left+124.*s.K,s.Top)
+            let start = Avalonia.Point(x a.X,y a.Y)
+            let finish = Avalonia.Point(s.ToX (number fields "x2" (s.X b.X)),s.ToY (number fields "y2" (s.Y b.Y)))
+            if Scene.distance start finish<0.1*s.K then fail "线段端点不能重合。"
+            Scene.path [|start;finish|] o
+        elif kind="pen" then
+            if has "points" || not existing then Scene.path (samples s fields) o
+            else Scene.at (Avalonia.Point(x o.X,y o.Y)) o
+        else
+            let o = {o with X=x o.X; Y=y o.Y; W=scaled "width" o.W; H=scaled "height" o.H}
+            if Scene.hasText o || kind="num" then
+                let text = str fields "text" o.Text
+                if String.IsNullOrWhiteSpace text || text.Length>4096 then fail "文字应为 1 到 4096 个字符。"
+                if kind="num" then
+                    if text.Length>6 then fail "编号请限制在 6 个字符内。"
+                    { o with Text=text }
+                else
+                    let font = number fields "fontSize" (o.FontSize/s.K) |> positive "fontSize" 240.
+                    Draw.withText text {o with FontSize=font*s.K}
+            else o
+
+    let createItem s (fields:JsonObject) =
+        if isNull fields then fail "图形不能为空。"
+        validateKeys itemFields fields
+        parseItem s fields None
+
+    let create title (items:JsonObject array) =
+        if isNull items || items.Length>2000 then fail "items 应为数组，最多 2000 项。"
+        if String.IsNullOrWhiteSpace title || title.Length>80 then fail "标题应为 1 到 80 个字符。"
+        { Scene.empty title with Items=Array.map (createItem plain) items }
+
+    let updateItem s (fields:JsonObject) (o:Item) =
+        validateKeys ("id"::List.except ["kind"] itemFields) fields
+        parseItem s fields (Some o)
 
     let apply (changes:JsonObject array) (doc:Document) =
         if isNull changes || changes.Length=0 || changes.Length>2000 then fail "一次修改应提供 1 至 2000 项变更。"
+        let s = space doc.Items
         let result = ResizeArray(doc.Items)
         changes |> Array.iteri (fun i fields ->
             try
                 if isNull fields then fail "变更不能为空。"
                 match str fields "op" "" with
                 | "add" ->
-                    validateKeys ["op";"kind";"x";"y";"width";"height";"stroke";"weight";"fill"] fields
-                    result.Add(createItem fields)
+                    result.Add(createItem s fields)
                 | ("delete"|"update") as op ->
                     let key = str fields "id" ""
                     let index = result.FindIndex(fun o -> o.Id=key)
@@ -83,7 +154,7 @@ module Commands =
                     if op="delete" then
                         validateKeys ["op";"id"] fields
                         result.RemoveAt index
-                    else result[index] <- updateItem fields result[index]
+                    else result[index] <- updateItem s fields result[index]
                 | _ -> fail "操作 op 应为 add、update 或 delete。"
             with CanvasError msg -> fail $"第 {i+1} 项变更失败。{msg}")
         if result.Count>2000 then fail "画布对象过多。"

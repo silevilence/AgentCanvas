@@ -318,3 +318,78 @@ let T21_wait_for_human_then_serialize_two_clients () = scenario (fun w first -> 
     Assert.Equal(current+1,w.Document.Version)
     Assert.Equal(2,w.Document.Items.Length)
 })
+
+[<Fact>]
+let T22_annotation_coordinates_and_composition () = scenario (fun w c -> task {
+    use img = Images.synthetic 1920 1080 "#E2EFF7"
+    do
+        use ctx = img.CreateDrawingContext(false)
+        ctx.DrawEllipse(Avalonia.Media.Brushes.Navy,null,Avalonia.Point(1440.,810.),16.,16.)
+    Images.paste w img
+    let background = Assert.Single w.Document.Items
+    let editor = w.ShareEditable()
+    let version = w.Document.Version
+    let! small = call c "read_canvas" ["canvas_id",editor;"scale",0.5]
+    good small
+    evidence "22-half.png" ((small.Content[1] :?> ImageContentBlock).DecodedData.ToArray())
+    let data = json small
+    Assert.Equal(1920,data["sourceWidth"].GetValue<int>())
+    Assert.Equal(1080,data["sourceHeight"].GetValue<int>())
+    Assert.Equal(960,data["width"].GetValue<int>())
+    Assert.Equal(540,data["height"].GetValue<int>())
+    Assert.DoesNotContain(background.Asset,body small)
+    let sx = (720. / data["scale"].GetValue<float>() + data["offsetX"].GetValue<float>() - data["sourceX"].GetValue<float>()) / data["sourceScaleX"].GetValue<float>()
+    Assert.Equal(1440.,sx)
+    let point x y = [|x;y|]
+    let arrow = box {| op="add"; kind="arrow"; x=1000; y=665; x2=1440; y2=810; stroke="#FE4747"; weight=6 |}
+    let text = box {| op="add"; kind="text"; x=855; y=594; text="确认这一步"; fontSize=36 |}
+    let pen = box {| op="add"; kind="pen"; points=[|point 1510 810;point 1440 740;point 1370 810;point 1440 880;point 1510 810|]; weight=5 |}
+    let submit = change c editor version
+    for invalid in [|del background.Id;moveRect background.Id 120;addRect 2000000;box {|op="add";kind="pen";points=[|[|4|]|]|}|] do
+        let! bad = submit [|text;invalid|]
+        rejected bad
+        Assert.Equal(version,w.Document.Version)
+    let! drawn = submit [|arrow;text;pen|]
+    good drawn
+    let edited = w.Document
+    Assert.Equal(background,edited.Items[0])
+    let tip = Scene.vertices edited.Items[1] |> Array.last
+    Assert.Equal(Avalonia.Point(1440.,810.),tip)
+    Assert.Equal("确认这一步",edited.Items[2].Text)
+    Assert.Equal("pen",edited.Items[3].Kind)
+    evidence "22-annotated.png" ((drawn.Content[1] :?> ImageContentBlock).DecodedData.ToArray())
+    press w Avalonia.Input.Key.Z Avalonia.Input.RawInputModifiers.Control
+    Assert.Equal(background,Assert.Single w.Document.Items)
+    press w Avalonia.Input.Key.Y Avalonia.Input.RawInputModifiers.Control
+    w.ZoomAt(0.60,Avalonia.Point(500.,320.))
+    let pt = Images.position w
+    for index,x,y in [1,1220.,737.5;3,1440.,880.;2,925.,610.] do
+        drag w (pt x y) (pt x y)
+        Assert.Equal<string list>([edited.Items[index].Id],selection w)
+        click w "color5"
+        press w Avalonia.Input.Key.Delete Avalonia.Input.RawInputModifiers.None
+    Assert.Equal(background,Assert.Single w.Document.Items)
+    click w "tool_text"
+    drag w (pt 435. 480.) (pt 435. 480.)
+    let dialog = child w
+    dialog.KeyTextInput "文字尚未提交"
+    let pending = change c editor w.Document.Version [|arrow|]
+    do! Task.Delay 180
+    Assert.False(pending.IsCompleted)
+    press dialog Avalonia.Input.Key.Escape Avalonia.Input.RawInputModifiers.None
+    let! accepted = pending
+    good accepted
+    Assert.Equal(2,w.Document.Items.Length)
+    click w "toggleLock"
+    let source = pt 330. 340.
+    drag w source (source+Avalonia.Vector(48.,24.))
+    click w "toggleLock"
+    let moved = w.Document.Items[0]
+    Assert.Equal(80.,moved.X,3)
+    Assert.Equal(40.,moved.Y,3)
+    let! extra = change c editor w.Document.Version [|arrow|]
+    good extra
+    let endPoint = Scene.vertices w.Document.Items[2] |> Array.last
+    Assert.Equal(moved.X+1440.,endPoint.X,3)
+    Assert.Equal(moved.Y+810.,endPoint.Y,3)
+})

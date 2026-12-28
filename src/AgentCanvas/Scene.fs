@@ -21,6 +21,8 @@ type Item =
       FontSize: float
       Points: Vertex array
       Children: Item array
+      SourceW: int
+      SourceH: int
       Asset: string
       Locked: bool
       Background: bool }
@@ -37,7 +39,7 @@ module Scene =
     let rectangle x y =
         { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.
           Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||]; Children=[||]
-          Asset=""; Locked=false; Background=false }
+          Asset=""; SourceW=0; SourceH=0; Locked=false; Background=false }
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
     let rec move dx dy (o:Item) =
         { o with X=o.X+dx; Y=o.Y+dy; Children=Array.map (move dx dy) o.Children }

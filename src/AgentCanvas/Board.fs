@@ -40,6 +40,10 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let bg = Draw.brush "#FAFAFD"
     let purple = Draw.brush "#6746E9"
     let visible (p:Point) = Rect(this.Bounds.Size).Contains(this.OnScreen p)
+    let prepare (o:Item) =
+        if List.contains o.Kind ["rect";"circle";"diamond"] && ((getDoc()).Items |> Array.exists (fun a -> a.Background)) then
+            {o with Fill="#00000000"; Stroke="#EF525E"; Weight=3.}
+        else o
     let selected (o:Item) = selection.Contains o.Id
     let translate (start:Point) (mods:KeyModifiers) =
         let d = Vector(cursor.X-start.X,cursor.Y-start.Y)
@@ -153,7 +157,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         if not (isReadOnly()) && (e.GetCurrentPoint this).Properties.IsLeftButtonPressed then
             this.Focus() |> ignore
             cursor <- world (e.GetPosition this)
-            gesture <- Some(Placing(cursor,o))
+            gesture <- Some(Placing(cursor,prepare o))
             e.Pointer.Capture this
             e.Handled <- true
 
@@ -216,7 +220,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             if tool="pen" && not(isReadOnly()) then
                 gesture <- Some(Inking(ResizeArray [p]))
             elif tool<>"select" && not (isReadOnly()) then
-                gesture <- Some(Drawing(p,Scene.shape tool))
+                gesture <- Some(Drawing(p,prepare (Scene.shape tool)))
             else
                 let toggle = e.KeyModifiers.HasFlag KeyModifiers.Shift
                 match (if toggle then None else handle p) with

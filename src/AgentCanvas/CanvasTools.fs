@@ -16,10 +16,42 @@ module ToolResult =
     let failure msg =
         CallToolResult(IsError=Nullable true,Content=ResizeArray<ContentBlock>[TextContentBlock(Text=msg) :> ContentBlock])
 
-    let render lookup (doc:Document) access output scale =
+    let rec summary (s:Commands.Space) (o:Item) =
+        let value = JsonObject()
+        value["id"] <- JsonValue.Create o.Id
+        value["kind"] <- JsonValue.Create o.Kind
+        value["x"] <- JsonValue.Create (s.X o.X)
+        value["y"] <- JsonValue.Create (s.Y o.Y)
+        value["width"] <- JsonValue.Create (o.W/s.K)
+        value["height"] <- JsonValue.Create (o.H/s.K)
+        value["locked"] <- JsonValue.Create o.Locked
+        if o.Kind="image" then
+            value["background"] <- JsonValue.Create o.Background
+        else
+            value["stroke"] <- JsonValue.Create o.Stroke
+            value["fill"] <- JsonValue.Create o.Fill
+            value["weight"] <- JsonValue.Create (o.Weight/s.K)
+        if not (String.IsNullOrEmpty o.Text) then
+            value["text"] <- JsonValue.Create o.Text
+            value["fontSize"] <- JsonValue.Create (o.FontSize/s.K)
+        if o.Children.Length>0 then
+            value["children"] <- JsonArray(o.Children |> Array.map (fun child -> summary s child :> JsonNode))
+        if Scene.isSegment o then
+            let pts = Scene.vertices o
+            value["x"] <- JsonValue.Create (s.X pts[0].X)
+            value["y"] <- JsonValue.Create (s.Y pts[0].Y)
+            value["x2"] <- JsonValue.Create (s.X (Array.last pts).X)
+            value["y2"] <- JsonValue.Create (s.Y (Array.last pts).Y)
+        elif o.Points.Length>0 then
+            let points = Scene.vertices o |> Array.map (fun p -> [|s.X p.X;s.Y p.Y|])
+            value["points"] <- JsonSerializer.SerializeToNode(points,options)
+        value
+
+    let render lookup (doc:Document) (items:Item array) access output scale =
         if not (List.contains output ["image";"objects";"both"]) then
             raise(CanvasError "output 可选 image、objects 或 both。")
-        let bounds = Rendering.extent doc.Items
+        let bounds = Rendering.extent items
+        let s = Commands.space doc.Items
         let size = Rendering.size bounds scale
         let info = JsonObject()
         info["version"] <- JsonValue.Create doc.Version
@@ -30,17 +62,19 @@ module ToolResult =
         info["offsetX"] <- JsonValue.Create bounds.X
         info["offsetY"] <- JsonValue.Create bounds.Y
         info["scale"] <- JsonValue.Create(scale:float)
+        if s.Width>0 then
+            info["sourceWidth"] <- JsonValue.Create s.Width
+            info["sourceHeight"] <- JsonValue.Create s.Height
+            info["sourceX"] <- JsonValue.Create s.Left
+            info["sourceY"] <- JsonValue.Create s.Top
+            info["sourceScaleX"] <- JsonValue.Create s.K
+            info["sourceScaleY"] <- JsonValue.Create s.K
         if output<>"image" then
-            let rec clean (node:JsonNode) =
-                node.AsObject().Remove("asset") |> ignore
-                for child in node["children"].AsArray() do clean child
-            let items = JsonSerializer.SerializeToNode(doc.Items,options)
-            for item in items.AsArray() do clean item
-            info["items"] <- items
+            info["items"] <- JsonArray(items |> Array.map (fun item -> summary s item :> JsonNode))
         let picture =
             if output="objects" then None
             else
-                use bitmap = Rendering.bitmap lookup doc.Items bounds scale
+                use bitmap = Rendering.bitmap lookup items bounds scale
                 Some (Rendering.png bitmap)
         info,picture
 
@@ -95,7 +129,7 @@ type CanvasTools(store:Store,editor:EditorHooks) =
 
     let deliver (doc:Document) image editable =
         let output = if image then "both" else "objects"
-        let info,picture = ToolResult.render store.Bitmap doc "read" output 1.
+        let info,picture = ToolResult.render store.Bitmap doc doc.Items "read" output 1.
         store.Atomic(fun () ->
             store.Save doc
             info["readId"] <- JsonValue.Create(store.Share doc)
@@ -103,7 +137,7 @@ type CanvasTools(store:Store,editor:EditorHooks) =
             ToolResult.pack(info,picture))
 
     [<McpServerTool(Name="create_canvas",Destructive=false,OpenWorld=false);
-      Description("Create a local AgentCanvas drawing. items is an array of {kind: 'rect', x, y, width, height, stroke, fill, weight}. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
+      Description("Create a local AgentCanvas drawing. items is an array. Rect/circle/diamond/high/num use {kind,x,y,width,height,stroke,fill,weight}; lowercase kinds. Text/note/num need text and optionally fontSize. Line/arrow/both use x,y,x2,y2. Pen uses points:[[x,y],...]. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
     member _.Create(items:JsonObject array, ct:CancellationToken,
                     [<Optional; DefaultParameterValue("Agent 画布")>] title:string,
                     [<Optional; DefaultParameterValue(true)>] image:bool,
@@ -111,7 +145,7 @@ type CanvasTools(store:Store,editor:EditorHooks) =
         run ct (fun () -> deliver (Commands.create title items) image editable)
 
     [<McpServerTool(Name="apply_changes",Destructive=true,OpenWorld=false);
-      Description("Atomically edit a canvas by edit ID and its last read base_version. changes = [{op:'add',kind:'rect',x,y,width,height}, {op:'update',id,x,y,stroke}, {op:'delete',id}]. On conflict, read again. Only return the new readId and optional PNG to the user.")>]
+      Description("Atomically edit a canvas by edit ID and its last read base_version. changes = [{op:'add',kind:'rect',x,y,width,height}, {op:'update',id,x,y,stroke}, {op:'delete',id}]. Same kinds as create_canvas, e.g. add an arrow with x,y,x2,y2. Use original screenshot pixels if sourceWidth is present. On conflict, read again. Only return the new readId and optional PNG to the user.")>]
     member _.Apply(canvas_id:string, base_version:int, changes:JsonObject array, ct:CancellationToken,
                    [<Optional; DefaultParameterValue(true)>] image:bool) =
         run ct (fun () ->
@@ -126,7 +160,7 @@ type CanvasTools(store:Store,editor:EditorHooks) =
             answer)
 
     [<McpServerTool(Name="read_canvas",ReadOnly=true,OpenWorld=false);
-      Description("Read an authorized local drawing. output: both (default), objects or image (PNG). object_id limits the result to a single object. Use scale 0.5 for a thumbnail.")>]
+      Description("Read an authorized local drawing. output: both (default), objects or image (PNG). object_id limits the result to a single object. Use scale 0.5 for a thumbnail. Map a returned image pixel to original coordinates: x=(px/scale+offsetX-sourceX)/sourceScaleX. Likewise for y.")>]
     member _.Read(canvas_id:string, ct:CancellationToken,
                   [<Optional; DefaultParameterValue("both")>] output:string,
                   [<Optional; DefaultParameterValue("")>] object_id:string,
@@ -139,4 +173,4 @@ type CanvasTools(store:Store,editor:EditorHooks) =
                     match doc.Items |> Array.tryFind (fun o -> o.Id=object_id) with
                     | Some o -> [|o|]
                     | None -> raise(CanvasError "找不到指定对象。")
-            ToolResult.render store.Bitmap {doc with Items=items} (if editable then "edit" else "read") output scale |> ToolResult.pack)
+            ToolResult.render store.Bitmap doc items (if editable then "edit" else "read") output scale |> ToolResult.pack)
