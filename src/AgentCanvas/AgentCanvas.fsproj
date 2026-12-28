@@ -36,6 +36,7 @@
     <Compile Include="CanvasTools.fs" />
     <Compile Include="LocalServer.fs" />
     <Compile Include="Icons.fs" />
+    <Compile Include="Arrange.fs" />
     <Compile Include="Board.fs" />
     <Compile Include="Examples.fs" />
     <Compile Include="Widgets.fs" />

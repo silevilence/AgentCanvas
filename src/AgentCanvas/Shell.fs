@@ -87,7 +87,7 @@ module Shell =
                                 button "undo" "撤销 Ctrl+Z" "undo" "" false false history.CanUndo (fun () -> dispatch (Step false))
                                 button "redo" "重做 Ctrl+Y" "redo" "" false false history.CanRedo (fun () -> dispatch (Step true))
                             ]
-                            if board.Selected.Length>0 || board.Tool="pen" then properties board (fun () -> dispatch SaveSymbol)
+                            if board.Selected.Length>0 || board.DrawingTool then properties board (fun () -> dispatch SaveSymbol)
                             else
                                 TextBlock.create [
                                     TextBlock.margin (Thickness(0.,0.,0.,32.))
@@ -96,7 +96,7 @@ module Shell =
                                     TextBlock.foreground "#73798F"
                                     TextBlock.fontSize 12.
                                     TextBlock.isHitTestVisible false
-                                    TextBlock.text (if board.Tool="num" then "点击连续放置编号      按 V 结束" else "Alt 点击切换、拖动免吸附      空格平移      滚轮缩放")
+                                    TextBlock.text (if board.Bounds.Width<850. then "空格平移     滚轮缩放" else "Alt 点击切换、拖动免吸附      空格平移      滚轮缩放")
                                 ]
                         if feedback<>"" then notice feedback
                     ]

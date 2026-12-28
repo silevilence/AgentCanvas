@@ -21,7 +21,9 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     static let cross = lazy(new Cursor(StandardCursorType.Cross))
     let mutable selection = Set.empty<string>
     let mutable tool = "select"
-    let mutable penStyle = { Scene.shape "pen" with Weight=3.; Stroke="#6345EC" }
+    let mutable proportional = false
+    let mutable brushStyle = Scene.shape "rect"
+    let mutable styles = Map.empty<string*bool,Item>
     let mutable gesture = None
     let mutable editing = false
     let mutable activeCell = "",1,1
@@ -44,9 +46,11 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let bg = Draw.brush "#FAFAFD"
     let purple = Draw.brush "#6746E9"
     let visible (p:Point) = Rect(this.Bounds.Size).Contains(this.OnScreen p)
+    let hasBase () = (getDoc()).Items |> Array.exists (fun a -> a.Background)
     let prepare (o:Item) =
-        if List.contains o.Kind ["rect";"circle";"diamond"] && ((getDoc()).Items |> Array.exists (fun a -> a.Background)) then
+        if List.contains o.Kind ["rect";"circle";"diamond"] && hasBase() then
             {o with Fill="#00000000"; Stroke="#EF525E"; Weight=3.}
+        elif o.Kind="pen" then {o with Weight=3.;Stroke="#6345EC"}
         else o
     let selected (o:Item) = selection.Contains o.Id
     let translate (start:Point) (mods:KeyModifiers) =
@@ -62,11 +66,16 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let preview (o:Item) =
         match gesture with
         | Some(Moving _) when selected o -> Scene.move delta.X delta.Y o
-        | Some(Sizing(t,i)) when t.Id=o.Id -> Scene.adjust i cursor o
+        | Some(Sizing(t,i)) when t.Id=o.Id -> Scene.adjust proportional i cursor o
         | _ -> o
     let drawn (p:Point) (o:Item) =
         if Scene.distance p cursor * zoom < 4. then Scene.centered p o
         elif Scene.isSegment o then Scene.path [| p;cursor |] o
+        elif proportional && (o.Kind="rect" || o.Kind="circle") then
+            let edge = max 6. (max (abs(cursor.X-p.X)) (abs(cursor.Y-p.Y)))
+            let x = if p.X<cursor.X then p.X else p.X-edge
+            let y = if p.Y<cursor.Y then p.Y else p.Y-edge
+            Scene.resize (Rect(x,y,edge,edge)) o
         else
             let x,y = min p.X cursor.X,min p.Y cursor.Y
             Scene.resize (Rect(x,y,max 6. (abs(p.X-cursor.X)),max 6. (abs(p.Y-cursor.Y)))) o
@@ -119,15 +128,19 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     member _.SetTool value =
         stop()
         tool <- if isReadOnly() && value<>"hand" then "select" else value
+        if this.DrawingTool then
+            brushStyle <- Map.tryFind (tool,hasBase()) styles |> Option.defaultWith (fun () -> prepare (Scene.shape tool))
         this.Cursor <- if tool="hand" then hand.Value elif tool="select" then Cursor.Default else cross.Value
         this.Focus() |> ignore
         select Set.empty
 
-    member _.PenStyle = penStyle
+    member _.DrawingTool = not (List.contains tool ["select";"hand";"grid"])
+    member _.BrushStyle = brushStyle
 
     member _.Style fn =
-        if tool="pen" && selection.IsEmpty then
-            penStyle <- fn penStyle
+        if this.DrawingTool && selection.IsEmpty then
+            brushStyle <- fn brushStyle
+            styles <- Map.add (tool,hasBase()) brushStyle styles
             refresh()
         else change (Scene.leaves fn)
         this.Focus() |> ignore
@@ -234,7 +247,32 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             select Set.empty
             this.Focus() |> ignore
 
+    member _.Duplicate() =
+        if not (isReadOnly() || this.Busy || selection.IsEmpty) then
+            let offset = 22./zoom
+            let copies = this.Selected |> Array.map (fun o ->
+                {Scene.clone o with Background=false;Locked=false} |> Scene.move offset offset)
+            commit (Array.append (getDoc()).Items copies)
+            select (copies |> Array.map _.Id |> Set.ofArray)
+            this.Focus() |> ignore
+
+    member _.Organize() =
+        if not (isReadOnly() || this.Busy || selection.IsEmpty) then
+            editing <- true
+            Arrange.show (TopLevel.GetTopLevel this :?> Window) this.Selected (fun action ->
+                match action with
+                | Some(Arrange.Position rect) -> change (Scene.resize rect)
+                | Some direction ->
+                    let before = (getDoc()).Items
+                    let after = Arrange.reorder (direction=Arrange.Front) selected before
+                    if before<>after then commit after
+                | None -> ()
+                editing <- false
+                signal()
+                this.Focus() |> ignore)
+
     override _.OnPointerPressed e =
+        proportional <- e.KeyModifiers.HasFlag KeyModifiers.Shift
         let pointer = e.GetCurrentPoint this
         this.Focus() |> ignore
         if space || tool="hand" || pointer.Properties.IsMiddleButtonPressed then
@@ -245,10 +283,11 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             if tool="pen" && not(isReadOnly()) then
                 gesture <- Some(Inking(ResizeArray [p]))
             elif tool<>"select" && not (isReadOnly()) then
-                gesture <- Some(Drawing(p,prepare (Scene.shape tool)))
+                let o = if this.DrawingTool then {brushStyle with Id=Scene.id()} else Scene.shape tool
+                gesture <- Some(Drawing(p,o))
             else
                 let toggle = e.KeyModifiers.HasFlag KeyModifiers.Shift
-                match (if toggle then None else handle p) with
+                match handle p with
                 | Some g when not(isReadOnly()) -> gesture <- Some g
                 | _ ->
                     match hits p (e.KeyModifiers.HasFlag KeyModifiers.Alt) with
@@ -278,6 +317,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
 
     override _.OnPointerMoved e =
         if gesture.IsSome then
+            proportional <- e.KeyModifiers.HasFlag KeyModifiers.Shift
             let p = e.GetPosition this
             cursor <- world p
             match gesture with
@@ -292,6 +332,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         e.Handled <- true
 
     override _.OnPointerReleased e =
+        proportional <- e.KeyModifiers.HasFlag KeyModifiers.Shift
         cursor <- world (e.GetPosition this)
         let active = gesture
         match active with
@@ -309,7 +350,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         | Some(Marquee(p,prev)) -> select (boxed p prev)
         | Some(Inking pts) ->
             sample pts
-            let stroke = Scene.path (pts.ToArray()) { penStyle with Id=Scene.id() }
+            let stroke = Scene.path (pts.ToArray()) { brushStyle with Id=Scene.id() }
             commit (Array.append (getDoc()).Items [|stroke|])
         | Some(Placing(_,o)) when visible cursor -> add (Scene.centered cursor o)
         | Some(Placing(start,o)) when Scene.distance start cursor * zoom < 4. ->
@@ -335,8 +376,12 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     override _.OnKeyDown e =
         match e.Key with
         | Key.Escape -> this.Reset()
+        | _ when this.Busy -> ()
+        | Key.D when e.KeyModifiers.HasFlag KeyModifiers.Control ->
+            this.Duplicate()
+            e.Handled <- true
         | Key.G when e.KeyModifiers.HasFlag KeyModifiers.Control ->
-            this.Group(e.KeyModifiers.HasFlag KeyModifiers.Shift)
+            this.Group(e.KeyModifiers.HasFlag KeyModifiers.Shift || (this.Selected.Length=1 && this.Selected[0].Kind="group"))
             e.Handled <- true
         | Key.A when e.KeyModifiers.HasFlag KeyModifiers.Control ->
             tool <- "select"
@@ -405,7 +450,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
                     ctx.DrawEllipse(Brushes.White,border,p,4.5/zoom,4.5/zoom)
         match gesture with
         | Some(Inking pts) ->
-            let pen = Pen(Draw.brush penStyle.Stroke,penStyle.Weight,lineCap=PenLineCap.Round,lineJoin=PenLineJoin.Round)
+            let pen = Pen(Draw.brush brushStyle.Stroke,brushStyle.Weight,lineCap=PenLineCap.Round,lineJoin=PenLineJoin.Round)
             Draw.stroke ctx pen (pts.ToArray())
         | Some(Placing(_,o)) when visible cursor -> Draw.item lookup ctx (Scene.centered cursor o)
         | Some(Drawing(p,o)) when o.Kind="num" ->

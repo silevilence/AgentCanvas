@@ -515,3 +515,58 @@ let T15_group_scale_split_history () = ui (fun () ->
     press w Key.Delete RawInputModifiers.None
     Assert.Equal<Item array>([|split[0];c|],w.Document.Items)
     w.Close())
+
+[<Fact>]
+let T38_tool_defaults_aspect_duplicate_order_and_precise_dimensions () = ui (fun () ->
+    let w = show (newStore())
+    w.Width <- 900.
+    w.Height <- 560.
+    pump()
+    click w "tool_rect"
+    click w "color2"
+    click w "thicker"
+    let p = at w 112. 111.
+    modified w RawInputModifiers.Shift p (p+Vector(123.,68.))
+    let first = Assert.Single w.Document.Items
+    Assert.Equal(first.W,first.H,3)
+    Assert.Equal(123.,first.W,3)
+    Assert.Equal("#407CEF",first.Stroke)
+    Assert.Equal(3.,first.Weight)
+    press w Key.D RawInputModifiers.Control
+    let duplicate = w.Document.Items[1]
+    Assert.NotEqual<string>(first.Id,duplicate.Id)
+    Assert.Equal(first.X+22.,duplicate.X,2)
+    screenshot w "38-compact.png"
+    click w "organize"
+    click (child w) "back"
+    Assert.Equal(duplicate,w.Document.Items[0])
+    click w "organize"
+    let form = child w
+    let set key value =
+        let field = find key form :?> TextBox
+        field.Focus() |> ignore
+        field.SelectAll()
+        form.KeyTextInput value
+    set "left" "291.5"
+    set "top" "116"
+    set "width" "0"
+    click form "applySize"
+    Assert.True(form.IsVisible)
+    Assert.Equal(duplicate,w.Document.Items[0])
+    set "width" "182"
+    click form "applySize"
+    let sized = w.Document.Items[0]
+    Assert.Equal(291.5,sized.X)
+    Assert.Equal(116.,sized.Y)
+    Assert.Equal(182.,sized.W)
+    let handle = at w (sized.X+sized.W) (sized.Y+sized.H)
+    modified w RawInputModifiers.Shift handle (handle+Vector(40.,10.))
+    let scaled = w.Document.Items[0]
+    Assert.Equal(sized.W/sized.H,scaled.W/scaled.H,3)
+    Assert.True(scaled.W>sized.W)
+    click w "organize"
+    click (child w) "front"
+    Assert.Equal(scaled,w.Document.Items[1])
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal(scaled,w.Document.Items[0])
+    w.Close())

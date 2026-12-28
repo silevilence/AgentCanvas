@@ -9,7 +9,9 @@ type App() =
     inherit Application()
     override this.Initialize() =
         this.RequestedThemeVariant <- ThemeVariant.Light
-        this.Styles.Add(FluentTheme())
+        let theme = FluentTheme()
+        theme.Palettes[ThemeVariant.Light] <- ColorPaletteResources(Accent=Media.Color.Parse Widgets.violet)
+        this.Styles.Add theme
     override this.OnFrameworkInitializationCompleted() =
         match this.ApplicationLifetime with
         | :? IClassicDesktopStyleApplicationLifetime as desktop ->

@@ -128,7 +128,9 @@ module Scene =
                  FontSize=(if hasText o then o.FontSize*min sx sy else o.FontSize)
                  Points=Array.map (fun v -> { U=v.U*sx; V=v.V*sy }) o.Points }
 
-    let adjust index (p:Point) (o:Item) =
+    let fixedRatio (o:Item) = hasText o || List.contains o.Kind ["group";"image";"num";"grid"]
+
+    let adjust proportional index (p:Point) (o:Item) =
         if isSegment o then
             let ends = vertices o
             let tooClose i = i>=0 && i<ends.Length && distance p ends[i]<3.
@@ -144,11 +146,11 @@ module Scene =
             let w = max 6. (if left then anchor.X-p.X else p.X-anchor.X)
             let h = max 6. (if top then anchor.Y-p.Y else p.Y-anchor.Y)
             let w,h =
-                if List.contains o.Kind ["group";"image";"num";"grid"] then
-                    let k = min (100000./max o.W o.H) (max (w/o.W) (h/o.H))
-                    o.W*k,o.H*k
-                elif hasText o then
+                if hasText o then
                     let k = min (240./o.FontSize) (max (6./o.FontSize) (max (w/o.W) (h/o.H)))
+                    o.W*k,o.H*k
+                elif (fixedRatio o || proportional) && o.W>0. && o.H>0. then
+                    let k = min (100000./max o.W o.H) (max (w/o.W) (h/o.H))
                     o.W*k,o.H*k
                 else w,h
             let x = if left then anchor.X-w else anchor.X

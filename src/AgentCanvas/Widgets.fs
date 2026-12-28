@@ -35,7 +35,7 @@ module Widgets =
         ]
 
     let button name (tooltip:string) key (label:string) active primary enabled invoke =
-        let color = if primary then "#FFFFFF" elif active then violet else ink
+        let color = if not enabled then "#A7A9BB" elif primary then "#FFFFFF" elif active then violet else ink
         let bg = if primary then violet elif active then pale else "Transparent"
         Button.create [
             Button.name name
@@ -61,7 +61,7 @@ module Widgets =
                     ]
             ])
             Button.isEnabled enabled
-            Button.onClick ((fun _ -> invoke()),SubPatchOptions.Always)
+            Button.onClick ((fun _ -> if enabled then invoke()),SubPatchOptions.Always)
         ] |> View.withKey name
 
     let action name label invoke = button name label "" label false false true invoke
@@ -91,7 +91,7 @@ module Widgets =
 
     let floating x y actions = floater (Thickness 19.) x y actions
     let private inspector (board:Board) actions =
-        let bottom = if board.Bounds.Width<1000. then 77. else 19.
+        let bottom = if board.Bounds.Width<1140. then 77. else 19.
         floater (Thickness(5.,6.,5.,bottom)) HorizontalAlignment.Center VerticalAlignment.Bottom actions
 
     let primitives =
@@ -102,7 +102,7 @@ module Widgets =
     let toolbar (board:Board) insertImage =
         floating HorizontalAlignment.Center VerticalAlignment.Top [
             for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"pen","画笔 P · 按 V 选择单笔";"high","高亮 M";"text","文字 T";"num","连续编号 N · 按 V 结束";"note","便签 S";"grid","网格 G"] do
-                if key="rect" then sep()
+                if key="rect" || key="note" then sep()
                 button ("tool_"+key) tip key "" (board.Tool=key) false true (fun () -> board.SetTool key)
             icon "tool_image" "image" "插入图片 · 也可按 Ctrl+V 粘贴" insertImage
         ]
@@ -163,19 +163,23 @@ module Widgets =
         ]
 
     let private shapeProperties (board:Board) save =
-        let first = if board.Selected.Length=0 then board.PenStyle else board.Selected[0]
+        let first = if board.Selected.Length=0 then board.BrushStyle else board.Selected[0]
         let changeWeight d = board.Style(fun o -> { o with Weight=max 1. (min 32. (o.Weight+d)) })
         inspector board [
-            for i,c in colors |> Array.indexed do
+            let sticky = first.Kind="note"
+            let swatches =
+                if sticky then [|"#FFF1A8";"#E2DAFF";"#CFE7FF";"#BFF3DE";"#FFDBB4";"#FFD9E4"|]
+                elif first.Kind="image" then [||] else colors
+            for i,c in swatches |> Array.indexed do
                 Button.create [
                     Button.name ("color"+string i)
-                    Button.tip "线条颜色"
+                    Button.tip (if sticky then "便签底色" else "线条颜色")
                     Button.width 27.
                     Button.height 29.
                     Button.verticalAlignment VerticalAlignment.Center
                     Button.padding (Thickness 3.)
                     Button.background "Transparent"
-                    Button.borderBrush (if first.Stroke=c then c else "Transparent")
+                    Button.borderBrush (if sticky && first.Fill=c then "#544E72" elif not sticky && first.Stroke=c then c else "Transparent")
                     Button.cornerRadius 14.
                     Button.content (Border.create [
                         Border.width 18.
@@ -183,12 +187,12 @@ module Widgets =
                         Border.cornerRadius 9.
                         Border.background c
                     ])
-                    Button.onClick ((fun _ -> board.Style(fun o -> {o with Stroke=c})),SubPatchOptions.Always)
+                    Button.onClick ((fun _ -> board.Style(fun o -> if sticky then {o with Fill=c} else {o with Stroke=c})),SubPatchOptions.Always)
                 ] |> View.withKey ("color"+string i)
             match Labels.tryFind first with
             | Some label when board.Selected.Length=1 -> icon "editText" "text" "编辑文字" (fun () -> board.Edit(label,false))
             | _ -> ()
-            if not (Scene.isSegment first || List.contains first.Kind ["text";"pen";"high";"num";"image"]) then
+            if not (Scene.isSegment first || List.contains first.Kind ["text";"note";"pen";"high";"num";"image"]) then
                 icon "fill" "paint" "填充 · 浅色／实色／透明／白色" (fun () ->
                     board.Style(fun o ->
                         let soft = "#38"+o.Stroke.TrimStart('#')
@@ -198,7 +202,7 @@ module Widgets =
                             elif o.Fill="#00000000" then "#FFFFFF"
                             else o.Stroke
                         {o with Fill=f}))
-            sep()
+            if first.Kind<>"image" then sep()
             if Scene.hasText first then
                 let font delta =
                     board.Style(fun o ->
@@ -207,17 +211,19 @@ module Widgets =
                 icon "smaller" "minus" "减小字号" (fun () -> font -2.)
                 heading (sprintf "%.0f" first.FontSize) 13.
                 icon "bigger" "plus" "增大字号" (fun () -> font 2.)
-            elif first.Kind<>"high" && first.Kind<>"num" && first.Kind<>"image" then
+            elif not (List.contains first.Kind ["high";"num";"image";"group"]) then
                 icon "thinner" "minus" "线条变细" (fun () -> changeWeight -1.)
                 heading (sprintf "%g" first.Weight) 13.
                 icon "thicker" "plus" "线条加粗" (fun () -> changeWeight 1.)
-            sep()
+            if first.Kind<>"image" then sep()
             if board.Selected.Length>=2 && not (board.Selected |> Array.exists (fun o -> o.Background)) then icon "group" "group" "组合 Ctrl+G" (fun () -> board.Group false)
             elif first.Kind="group" then action "ungroup" "拆分" (fun () -> board.Group true)
-            if board.Selected.Length=0 then action "endPen" "完成" board.Reset
+            if board.Selected.Length=0 then action "endPen" (if board.Tool="num" then "结束编号" else "完成") board.Reset
             else
+                icon "duplicate" "copy" "复制一份 Ctrl+D" board.Duplicate
                 icon "store" "save" "存入我的图库" save
                 icon "delete" "trash" "删除 Delete" board.Delete
+                icon "organize" "more" "图层、位置与尺寸" board.Organize
         ]
 
     let properties (board:Board) save =
@@ -230,7 +236,9 @@ module Widgets =
                 if Examples.canExplain o then
                     button "showAnswer" "示例解题步骤" "spark" "演示解答" true false true (fun () -> board.Style Examples.explain)
                 sep()
+                icon "duplicate" "copy" "复制一份 Ctrl+D" board.Duplicate
                 icon "store" "save" "存入我的图库" save
                 icon "delete" "trash" "删除网格" board.Delete
+                icon "organize" "more" "图层、位置与尺寸" board.Organize
             ]
         | _ -> shapeProperties board save
