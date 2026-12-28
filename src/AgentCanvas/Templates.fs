@@ -118,7 +118,72 @@ module Templates =
             ]
         ])
 
-    let builtins () = wires.Value
+    let sketches = lazy (
+        let art = template "简笔画"
+        let pen = path "pen" navy 2.8
+        let framed kind x y w h fill = {form kind x y w h fill with Weight=2.8}
+        let outline = framed "rect"
+        let dot x y color = {oval x y 5. 5. color with Weight=0.}
+        [
+            art "person" "人物" [
+                framed "circle" 21. 0. 38. 38. "#FFF6D6"
+                pen [40.,38.;40.,83.]
+                pen [4.,63.;22.,53.;40.,46.;61.,53.;76.,63.]
+                pen [15.,116.;40.,83.;65.,116.]
+                dot 30. 12. navy; dot 45. 12. navy
+                path "pen" navy 1.8 [34.,24.;37.,26.;42.,26.;46.,23.]
+            ]
+            art "home" "房屋" [
+                outline 15. 44. 106. 74. paper
+                path "pen" navy 3.5 [0.,57.;68.,0.;136.,57.]
+                outline 53. 73. 29. 45. pale
+                dot 73. 96. accent
+                framed "circle" 59. 21. 18. 18. "#FFF1AE"
+            ]
+            art "laptop" "电脑" [
+                outline 12. 0. 158. 96. paper
+                outline 20. 8. 142. 80. pale
+                pen [12.,96.;0.,113.;182.,113.;170.,96.]
+                line 75. 103. 107. 103.
+                pen [64.,35.;50.,48.;64.,61.]
+                pen [118.,35.;132.,48.;118.,61.]
+                {line 100. 28. 82. 68. with Stroke=accent;Weight=3.}
+            ]
+            art "bubble" "对话框" [
+                framed "chat" 0. 0. 142. 101. paper
+                for i in 0..2 do
+                    let x = 46.+float i*20.
+                    {oval x 32. 10. 10. accent with Weight=0.}
+            ]
+            art "folder" "文件夹" [
+                outline 2. 0. 52. 24. "#FFE38A"
+                outline 2. 15. 130. 81. "#FFE38A"
+                pen [2.,89.;12.,35.;144.,35.;132.,96.]
+            ]
+            art "file" "文件" [
+                outline 0. 0. 92. 119. paper
+                pen [64.,0.;64.,28.;92.,28.]
+                for y in [46.;64.;82.] do line 16. y 74. y
+            ]
+            art "mobile" "手机" [
+                outline 0. 0. 70. 134. paper
+                outline 6. 19. 58. 94. pale
+                line 27. 10. 43. 10.
+                oval 31. 119. 8. 8. paper
+            ]
+            art "sky" "云朵" [
+                framed "cloud" 0. 0. 155. 91. "#E2EDFF"
+                path "pen" "#578DEF" 3. [60.,53.;75.,38.;90.,53.]
+                {line 75. 39. 75. 73. with Stroke="#578DEF"; Weight=3.}
+            ]
+            art "data" "数据库" [
+                framed "cylinder" 0. 0. 99. 124. pale
+                dot 16. 45. accent
+                dot 16. 88. accent
+            ]
+        ])
+
+    let builtins () = wires.Value @ sketches.Value
 
 module Labels =
     let rec tryFind (o:Item) =

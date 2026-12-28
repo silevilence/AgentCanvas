@@ -18,3 +18,17 @@
 | 图片框 | picture | AgentCanvas 原创 |
 | 标签页 | tabs | AgentCanvas 原创 |
 | 开关 | toggle | AgentCanvas 原创 |
+
+## 简笔画
+
+| 名称 | 组件键 | 来源 |
+| --- | --- | --- |
+| 人物 | person | AgentCanvas 原创 |
+| 房屋 | home | AgentCanvas 原创 |
+| 电脑 | laptop | AgentCanvas 原创 |
+| 对话框 | bubble | AgentCanvas 原创 |
+| 文件夹 | folder | AgentCanvas 原创 |
+| 文件 | file | AgentCanvas 原创 |
+| 手机 | mobile | AgentCanvas 原创 |
+| 云朵 | sky | AgentCanvas 原创 |
+| 数据库 | data | AgentCanvas 原创 |

@@ -93,3 +93,45 @@ let T28_build_login_and_edit_component_labels () = ui (fun () ->
     let last = Array.last w.Document.Items |> labelOf
     Assert.Equal("按钮",last.Text)
     w.Close())
+
+[<Fact>]
+let T29_sketch_palette_move_split_and_remove_a_stroke () = ui (fun () ->
+    let w = show (newStore())
+    search w "简笔画"
+    for key in ["person";"home";"laptop";"bubble";"folder";"file";"mobile";"sky";"data"] do
+        Assert.True(exists w ("tile_"+key),key)
+    screenshot w "29-sketches.png"
+    place w "person" 224. 265.
+    place w "person" 516. 265.
+    place w "laptop" 763. 318.
+    let a,b = w.Document.Items[0],w.Document.Items[1]
+    Assert.Contains(a.Children,fun item -> item.Kind="pen")
+    let head = a.Children[0]
+    let p x y = at w x y
+    let mid = p (head.X+head.W/2.) (head.Y+head.H/2.)
+    drag w mid (mid+Vector(32.,41.))
+    let moved = w.Document.Items[0]
+    Assert.Equal(a.X+32.,moved.X,2)
+    let edge = p (moved.X+moved.W) (moved.Y+moved.H)
+    drag w edge (edge+Vector(40.,80.))
+    let first = w.Document.Items[0]
+    Assert.True(first.H>moved.H)
+    click w "ungroup"
+    let arm = first.Children |> Array.find (fun o -> o.Kind="pen")
+    let path = Scene.vertices arm
+    let pick = p ((path[0].X+path[1].X)/2.) ((path[0].Y+path[1].Y)/2.)
+    drag w (p 100. 500.) (p 100. 500.)
+    drag w pick pick
+    Assert.Equal<string list>([arm.Id],selection w)
+    let split = w.Document
+    press w Key.Delete RawInputModifiers.None
+    Assert.Equal(split.Items.Length-1,w.Document.Items.Length)
+    Assert.Contains(b,w.Document.Items)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal<Item array>(split.Items,w.Document.Items)
+    let before = w.Document
+    search w "人物"
+    drag w (tile w "person") (Point(25.,220.))
+    search w ""
+    Assert.Equal(before,w.Document)
+    w.Close())
