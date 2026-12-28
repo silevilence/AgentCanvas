@@ -80,3 +80,55 @@ let T16_paste_lock_replace_remove_and_reopen () = ui (fun () ->
     Assert.Equal<Item array>(replacement.Items,r.Document.Items)
     Assert.Contains("位图",(find "notice" r :?> TextBlock).Text)
     r.Close())
+
+let copyImage (w:MainWindow) =
+    click w "copyImage"
+    let preview = child w
+    let before = (find "preview" preview :?> Image).Source :?> Bitmap
+    let expected = Rendering.png before
+    click preview "copyToClipboard"
+    Assert.False(preview.IsVisible)
+    let bmp = w.Clipboard.TryGetBitmapAsync().GetAwaiter().GetResult()
+    Assert.Equal<byte array>(expected,Rendering.png bmp)
+    bmp
+
+let pixel (bmp:Bitmap) x y =
+    let dest = System.Runtime.InteropServices.Marshal.AllocHGlobal(4)
+    try
+        bmp.CopyPixels(PixelRect(x,y,1,1),dest,4,4)
+        System.Runtime.InteropServices.Marshal.ReadInt32 dest
+    finally System.Runtime.InteropServices.Marshal.FreeHGlobal dest
+
+let markers (original:Bitmap) (copied:Bitmap) =
+    for x in [8;original.PixelSize.Width-10] do
+        for y in [8;original.PixelSize.Height-10] do
+            Assert.Equal(pixel original x y,pixel copied x y)
+
+[<Fact>]
+let T17_copy_native_and_overflow () = ui (fun () ->
+    let w = show (newStore())
+    click w "copyImage"
+    Assert.Contains("空",(find "notice" w :?> TextBlock).Text)
+    use img = synthetic 1920 1080 "#FAFAF9"
+    paste w img
+    let normal = copyImage w
+    Assert.Equal(img.PixelSize,normal.PixelSize)
+    markers img normal
+    w.ZoomAt(0.38,Point(516.,320.))
+    drag w (find "tile_rect" w |> center w) (position w 2010. 245.)
+    let mark = w.Document.Items[1]
+    let result = copyImage w
+    Assert.Equal(PixelSize(int (ceil(mark.X+mark.W+mark.Weight/2.)),1080),result.PixelSize)
+    markers img result
+    let png = Rendering.png result
+    evidence "17-overflow.png" png
+    Assert.Single(selection w) |> ignore
+    w.Width <- 930.
+    pump()
+    w.ZoomAt(2.3,Point(400.,300.))
+    w.KeyPress(Key.Space,RawInputModifiers.None,PhysicalKey.Space," ")
+    drag w (at w 200. 310.) (at w 410. 480.)
+    w.KeyRelease(Key.Space,RawInputModifiers.None,PhysicalKey.Space," ")
+    let again = copyImage w
+    Assert.Equal<byte array>(png,Rendering.png again)
+    w.Close())

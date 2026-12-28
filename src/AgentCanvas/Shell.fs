@@ -15,7 +15,7 @@ open Avalonia.FuncUI.Types
 
 type Command =
     | Documents | New | Retry | Pair | Share | Step of redo:bool
-    | ToggleLock | ReplaceImage | RemoveImage | InsertImage
+    | ToggleLock | ReplaceImage | RemoveImage | InsertImage | CopyImage
 
 open Widgets
 
@@ -40,6 +40,7 @@ module Shell =
                                     if unsaved then action "retry" "未保存 · 重试" (fun () -> dispatch Retry)
                                     button "mcp" mcp "spark" mcp false false true (fun () -> dispatch Pair)
                                     sep()
+                                    button "copyImage" "预览并复制 Ctrl+Shift+C" "copy" "复制图片" false false true (fun () -> dispatch CopyImage)
                                     if readOnly then heading "只读快照" 14.
                                     else button "share" "分享与授权" "share" "复制 ID" false true true (fun () -> dispatch Share)
                                 ]
@@ -119,6 +120,10 @@ type MainWindow(root:string) as this =
             let h = History()
             histories.Add(key,h)
             h
+    let mutable retained : Media.Imaging.Bitmap option = None
+    let retain (bitmap:Media.Imaging.Bitmap) =
+        retained |> Option.iter (fun old -> if not (obj.ReferenceEquals(old,bitmap)) then old.Dispose())
+        retained <- Some bitmap
     let mutable feedback = ""
     let noticeTimer = DispatcherTimer(Interval=TimeSpan.FromSeconds 4.)
     let board = Board(store.Bitmap,(fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()),(fun () -> readOnly))
@@ -134,6 +139,9 @@ type MainWindow(root:string) as this =
             feedback <- ""
             this.Refresh())
         this.KeyDown.Add(fun e ->
+            if e.KeyModifiers.HasFlag KeyModifiers.Control && e.Key=Key.C then
+                this.Dispatch CopyImage
+                e.Handled <- true
             if e.KeyModifiers.HasFlag KeyModifiers.Control && e.Key=Key.V then
                 this.Paste(false,false)
                 e.Handled <- true
@@ -151,6 +159,7 @@ type MainWindow(root:string) as this =
         this.Closing.Add(fun e -> if unsaved then this.Retry(); e.Cancel <- unsaved)
         this.Closed.Add(fun _ ->
             noticeTimer.Stop()
+            retained |> Option.iter (fun b -> b.Dispose())
             server.Stop().GetAwaiter().GetResult()
             (store :> IDisposable).Dispose())
         this.Refresh()
@@ -248,6 +257,7 @@ type MainWindow(root:string) as this =
         match cmd with
         | Step redo -> this.Step redo
         | Pair -> Connection.settings this store server (fun () -> mcpError <- false; this.Refresh())
+        | CopyImage -> Images.preview this store doc retain this.Notify
         | Retry -> this.Retry()
         | _ when unsaved -> this.Retry()
         | Share -> this.Sharing()
