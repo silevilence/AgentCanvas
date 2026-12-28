@@ -37,7 +37,7 @@ let private prompt readId =
 请严格按工具字段传参，颜色是 #RRGGBB 字符串，坐标和行列是数字，格内 text 都是字符串。最后一次参数范例为
 {"canvas_id":"此题的完整 editId","base_version":1,"changes":[{"op":"set_cell","id":"网格对象的 id","row":2,"column":4,"text":"5"},{"op":"update","id":"同一网格对象的 id","caption":"第二行已有 1、2、3、4，只缺 5。"}]}
 若有错误只按服务提示纠正，不能另建答案或编造 ID。
-最终只回复下面四行文本，将括号部分换为实际结果，不要包含编辑 ID、密钥、过程或代码块。
+请把工具返回的题目 PNG 和答案 PNG 直接展示给用户。如果当前宿主无法直接展示，可只给 ID。勿将图片上传到外部或写入文件，不要粘贴 base64 或虚构图片网址。无论能否显示图片，都请在最终回复中另起四行给出以下信息，将括号部分换为实际结果，不要包含编辑 ID、密钥、过程或代码块。
 CODE=(数字)
 RECT=(矩形只读 ID)
 PUZZLE=(题目只读 ID)
@@ -73,6 +73,7 @@ let private invoke (exe:string) (work:string) (server:LocalServer) readId = task
     if cli.ExitCode<>0 then
         for phrase in ["login";"rate limit";"unsupported";"model";"config";"sandbox";"permission";"timeout";"connecting";"401";"403";"429";"stream disconnected"] do
             if (events+diagnostics).Contains(phrase,StringComparison.OrdinalIgnoreCase) then printfn "diagnostic: %s" phrase
+    require (cli.ExitCode=0) "Codex did not exit successfully."
     return events
 }
 
@@ -81,6 +82,7 @@ let private parse (events:string) =
     let calls = ResizeArray<string>()
     let summ = StringBuilder()
     let mutable response = ""
+    let mutable messages,withImages,withMarkdown = 0,0,0
     for line in events.Split('\n',StringSplitOptions.RemoveEmptyEntries) do
         let e = try JsonNode.Parse line with _ -> null
         if field e "type"="item.completed" then
@@ -91,19 +93,28 @@ let private parse (events:string) =
                 let status = field item "status"
                 let png = (field item "result").Contains("image/png")
                 if field item "server"="agentcanvas" && List.contains name ["read_canvas";"create_canvas";"apply_changes"] then
-                    if status="completed" then calls.Add name
+                    if status="completed" then
+                        require png "A successful drawing call returned no PNG."
+                        calls.Add name
                     let ok = status="completed"
                     summ.AppendLine($"{name} completed={ok} png={png}") |> ignore
                     if not ok && (field item "error").Contains("cancelled") then
                         printfn "Tool cancelled by the host."
                 else summ.AppendLine("unrecognized call") |> ignore
-            | "agent_message" -> response <- field item "text"
+            | "agent_message" ->
+                messages <- messages+1
+                response <- field item "text"
+                let raw = item.ToJsonString()
+                if raw.Contains("image/") || raw.Contains("image_url") || raw.Contains("output_image") then
+                    withImages <- withImages+1
+                if response.Contains("![") then withMarkdown <- withMarkdown+1
+                require (not(raw.Contains("AC-RW-"))) "A live edit ID was returned."
             | "command_execution" -> failwith "Unrequested shell invocation"
             | _ -> ()
+    summ.AppendLine($"agent_messages={messages} image_markers={withImages} markdown_images={withMarkdown}") |> ignore
     printf "%s" (summ.ToString())
-    require (not(response.Contains("AC-RW-"))) "A live edit ID was returned."
     let extract key pattern =
-        let found = Regex.Match(response,"(?m)^"+key+ @"\s*=\s*("+pattern+ @")\s*$")
+        let found = Regex.Match(response,"(?m)^"+key+ @"\s*=\s*`?("+pattern+ @")`?\s*$")
         if not found.Success then failwith ("Missing text response: "+key)
         found.Groups[1].Value
     let token key = extract key "AC-RO-[A-F0-9]{48}"
@@ -122,6 +133,7 @@ let private trial (exe:string) root (w:MainWindow) = task {
     let dir = Directory.CreateDirectory(Path.Combine(root,"empty")).FullName
     let! output = invoke exe dir w.Server (w.Share())
     let answer,rect,puzzle,revealed,log = parse output
+    require (not(output.Contains(w.Server.PairingKey))) "Unexpected credential in tool events."
     let fromReply name id =
         w.Clipboard.SetTextAsync(id).GetAwaiter().GetResult()
         press w Key.V RawInputModifiers.Control

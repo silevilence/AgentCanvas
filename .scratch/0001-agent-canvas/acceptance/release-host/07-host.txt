@@ -1,0 +1,10 @@
+read_canvas completed=True png=True
+create_canvas completed=True png=True
+create_canvas completed=True png=True
+apply_changes completed=True png=True
+agent_messages=2 image_markers=0 markdown_images=0
+CODE=89079
+RECT=[A]
+PUZZLE=[B]
+ANSWER=[C]
+matched=True

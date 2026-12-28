@@ -63,7 +63,7 @@
 }
 ```
 
-第二次会给出新的 `readId`。两个 ID 分别打开题目和答案。可参考[真实 Codex 调用记录](.scratch/0001-agent-canvas/acceptance/host.md)。
+第二次会给出新的 `readId`。两个 ID 分别打开题目和答案。[实测 Codex CLI 0.147.0](.scratch/0001-agent-canvas/acceptance/host.md) 能识别工具返回的 PNG。即使允许直接展示图片，所测最终回复仍用文字和只读 ID 交付。
 
 ### 画线框和批注
 
