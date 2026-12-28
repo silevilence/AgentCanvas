@@ -495,3 +495,24 @@ let T38_mixed_symbol_round_trip_via_selection () = ui (fun () ->
     Assert.Empty reopened.Shelf.Books
     Assert.Equal<byte array>(png,Rendering.png (Images.copyImage reopened))
     reopened.Close())
+
+[<Fact>]
+let T28_multiline_label_stays_inside_button () = ui (fun () ->
+    let w = show (newStore())
+    place w "button" 452. 295.
+    let before = Assert.Single w.Document.Items
+    click w "editText"
+    let d = child w
+    d.KeyTextInput "确认"
+    for line in ["继续";"提交"] do
+        press d Key.Enter RawInputModifiers.None
+        d.KeyTextInput line
+    click d "commitText"
+    let edited = Assert.Single w.Document.Items
+    let label = labelOf edited
+    Assert.Equal("确认\n继续\n提交",label.Text)
+    Assert.Equal(before.Children[0],edited.Children[0])
+    Assert.True((Scene.bounds before.Children[0]).Contains(Scene.bounds label))
+    Assert.True((Scene.bounds before).Contains(Scene.bounds label))
+    screenshot w "28-lines.png"
+    w.Close())
