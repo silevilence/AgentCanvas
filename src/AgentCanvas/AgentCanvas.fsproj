@@ -41,6 +41,7 @@
     <Compile Include="Examples.fs" />
     <Compile Include="Widgets.fs" />
     <Compile Include="Palette.fs" />
+    <Compile Include="Sharing.fs" />
     <Compile Include="Shell.fs" />
     <Compile Include="Tray.fs" />
     <Compile Include="Program.fs" />

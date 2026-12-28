@@ -257,14 +257,7 @@ type MainWindow(root:string) as this =
                     else "只读 ID · 固定当前版本",this.Share()
                 Dialogs.copyText this label token
             with :? Microsoft.Data.Sqlite.SqliteException -> Dialogs.message this "授权失败" "请检查本机存储。"
-        Dialogs.choices this "分享与授权" [
-            "复制只读 ID · 仅本次快照",copy false
-            "复制可编辑 ID · 允许跟随和修改原图",copy true
-            for a in this.Grants do
-                let suffix = a.Token.Substring(a.Token.Length-6)
-                let kind = if a.Editable then "可编辑 · 跟随原图" else $"只读 · v{a.Version}"
-                $"撤销有效授权   {kind}   …{suffix}",(fun () -> this.Revoke a.Token; this.Sharing())
-        ]
+        Sharing.showOptions this (fun () -> this.Grants) this.Revoke copy
 
     member _.Notify text =
         noticeTimer.Stop()

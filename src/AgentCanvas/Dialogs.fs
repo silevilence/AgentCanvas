@@ -54,8 +54,13 @@ module Dialogs =
     let choices owner title (actions:(string*(unit -> unit)) list) =
         let dialog = window title
         let options =
-            actions |> List.map (fun (name,action) ->
+            actions |> List.mapi (fun i (name,action) ->
                 let b = button name (fun () -> dialog.Close(); action())
+                b.Name <- $"documentAction_{i}"
+                b.Background <- SolidColorBrush(Color.Parse "#F5F6FB")
+                b.BorderBrush <- SolidColorBrush(Color.Parse "#E5E6EF")
+                b.Content <- TextBlock(Text=name,TextTrimming=TextTrimming.CharacterEllipsis)
+                Automation.AutomationProperties.SetName(b,name)
                 b.HorizontalAlignment <- HorizontalAlignment.Stretch
                 b :> Control)
         show owner dialog options
@@ -66,7 +71,7 @@ module Dialogs =
 
     let copyText (owner:Window) name value =
         let dialog = window name
-        let input = TextBox(Text=value, IsReadOnly=true)
+        let input = TextBox(Name="copiedId",Text=value, IsReadOnly=true,TextWrapping=TextWrapping.Wrap)
         let status = text "正在复制…"
         let copy () =
             task {
@@ -79,7 +84,10 @@ module Dialogs =
                     input.Focus() |> ignore
                     input.SelectAll()
             } |> ignore
-        show owner dialog [status; input; row [button "再次复制" copy; button "完成" dialog.Close]]
+        let doneButton = button "完成" dialog.Close
+        doneButton.Name <- "done"
+        doneButton.Classes.Add "accent"
+        show owner dialog [status; input; row [button "再次复制" copy; doneButton]]
         copy()
 
     let editText owner (initial:string) (finish:string option -> unit) =

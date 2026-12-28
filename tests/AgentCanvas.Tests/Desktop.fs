@@ -590,3 +590,39 @@ let T10_polygon_outline_and_empty_corners () = ui (fun () ->
         Assert.Equal<string list>([obj.Id],selection w)
         press w Key.Delete RawInputModifiers.None
     w.Close())
+
+open Avalonia.Input.Platform
+
+[<Fact>]
+let T04_share_via_dialog_and_confirm_single_revoke () = ui (fun () ->
+    let w = show (newStore())
+    let copy name =
+        click w "share"
+        let panel = child w
+        screenshot panel "04-share.png"
+        click panel name
+        let info = child w
+        let id = w.Clipboard.TryGetTextAsync().GetAwaiter().GetResult()
+        Assert.Equal(id,(find "copiedId" info :?> TextBox).Text)
+        click info "done"
+        id
+    let readOnly = copy "shareRead"
+    Assert.StartsWith("AC-RO-",readOnly)
+    let editable = copy "shareEdit"
+    Assert.StartsWith("AC-RW-",editable)
+    Assert.Equal(2,w.Grants.Length)
+    click w "share"
+    let grants = child w
+    click grants "manageGrants"
+    let manager = child w
+    click manager "revoke_1"
+    click (child manager) "cancel"
+    Assert.Equal(2,w.Grants.Length)
+    click manager "revoke_1"
+    click (child manager) "confirmRevoke"
+    Assert.Single(w.Grants) |> ignore
+    manager.Close()
+    Assert.False(w.OpenId readOnly)
+    Assert.True(w.OpenId editable)
+    Assert.Equal("画笔 P · 按 V 选择单笔",Automation.AutomationProperties.GetName(find "tool_pen" w))
+    w.Close())

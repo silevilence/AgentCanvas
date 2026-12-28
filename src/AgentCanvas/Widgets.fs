@@ -39,6 +39,11 @@ module Widgets =
         let bg = if primary then violet elif active then pale else "Transparent"
         Button.create [
             Button.name name
+            // Attached Name and StyledElement.Name need separate keys in FuncUI.
+            Builder.AttrBuilder<Button>.CreateProperty("AutomationName",tooltip,
+                ValueSome (fun b -> Automation.AutomationProperties.GetName b),
+                ValueSome (fun (b,value) -> Automation.AutomationProperties.SetName(b,value)),ValueNone)
+            Builder.AttrBuilder<Button>.CreateProperty(Automation.AutomationProperties.AutomationIdProperty,name,ValueNone)
             Button.tip tooltip
             Button.padding (Thickness((if label="" then 7. else 10.),4.))
             Button.minWidth 34.
