@@ -1,4 +1,6 @@
-# AgentCanvas 1.0.0 首版验收
+# AgentCanvas 首版验收
+
+> 下文的 1.0.0 是首发前本地试用包的 SDK 默认版本，用于核对当时的实测结果。首个公开版本为 [V0.1.0](https://github.com/silevilence/AgentCanvas/releases/tag/V0.1.0)，使用电脑上已安装的 .NET 10 和 ASP.NET Core 10。新版本的安装方式见[快速上手](../../../docs/quick-start.md)。
 
 2026-12-28 · Windows 11 x64 build 26200 · [试用方法](../../../docs/quick-start.md) · [需求与工单](../plan.md) · [首屏](38-start.png) · [登录示例](38-login.png) · [小窗口](38-compact.png)
 

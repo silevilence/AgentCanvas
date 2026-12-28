@@ -1,6 +1,11 @@
 # AgentCanvas 快速上手
 
-解压整个 Windows x64 压缩包，双击同一目录下的 **AgentCanvas.exe**。运行库已经包含在包内。画板无需登录，单独画图也不用开启 MCP。
+## 第一次启动
+
+1. GitHub 发布包使用电脑上的 .NET 环境。已安装 .NET 10 x64 SDK 可直接进行下一步。否则请从[微软 .NET 10 下载页](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)安装 Windows x64 版的 **.NET Runtime 10** 和 **ASP.NET Core Runtime 10**。即使暂时不开启 MCP，应用启动也需要这两项。
+2. 完整解压 Windows x64 压缩包，双击目录内的 **AgentCanvas.exe**。画板无需登录，单独画图也不用开启 MCP。
+
+如果启动时提示缺少运行库，可在 PowerShell 里执行 `dotnet --list-runtimes`。检查 x64 环境中是否同时有 `Microsoft.NETCore.App 10.0.x` 和 `Microsoft.AspNetCore.App 10.0.x`。安装前可参考[微软安装说明](https://learn.microsoft.com/zh-cn/dotnet/core/install/windows)。
 
 ## 第一次试用
 

@@ -2,13 +2,17 @@
 
 一块可以和 Agent 一起改的本地画板。拖出一个登录窗口，在截图上圈出问题，或让 Agent 分两步画出题目和解答。每一笔、每个文字框和每个图形都可以单独编辑。Windows x64 版使用 F#、Avalonia、FuncUI 和本机 SQLite。
 
-[快速上手与快捷键](docs/quick-start.md) · [内置组件与图库格式](docs/components.md) · [38 项开发计划](.scratch/0001-agent-canvas/plan.md) · [综合验收](.scratch/0001-agent-canvas/acceptance/report.md)
+[下载 Windows x64 版](https://github.com/silevilence/AgentCanvas/releases/latest) · [更新日志](changelog.md) · [快速上手与快捷键](docs/quick-start.md) · [内置组件与图库格式](docs/components.md) · [38 项开发计划](.scratch/0001-agent-canvas/plan.md) · [综合验收](.scratch/0001-agent-canvas/acceptance/report.md)
 
 ![实际画板中的可编辑登录示例](.scratch/0001-agent-canvas/acceptance/38-login.png)
 
-## 试用
+## 安装和试用
 
-解压整个 Windows x64 包，双击 **AgentCanvas.exe**。第一次先点 **登录示例** 拖动按钮，或者点 **填格示例**，选中网格后点 **演示解答**。用 Ctrl+V 粘贴截图，按 P 画笔迹。按 V 选中某一笔后按 Delete，只删除这一笔。Ctrl+C 会先预览，确认复制后即可粘贴到聊天框。
+1. Windows x64 发布包使用电脑上的运行库。请从[微软 .NET 10 下载页](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)安装 Windows x64 版 **.NET Runtime 10** 和 **ASP.NET Core Runtime 10**。已安装 .NET 10 x64 SDK 可以直接使用。详见[微软的安装程序对照表](https://learn.microsoft.com/zh-cn/dotnet/core/install/windows)。
+2. 在 [GitHub Releases](https://github.com/silevilence/AgentCanvas/releases/latest) 的附件中下载文件名以 `-win-x64.zip` 结尾的压缩包。
+3. 完整解压，保留目录中的所有文件，双击 **AgentCanvas.exe**。
+
+第一次先点 **登录示例** 拖动按钮，或者点 **填格示例**，选中网格后点 **演示解答**。用 Ctrl+V 粘贴截图，按 P 画笔迹。按 V 选中某一笔后按 Delete，只删除这一笔。Ctrl+C 会先预览，确认复制后即可粘贴到聊天框。
 
 无需账号或网络。默认数据目录是 `%LOCALAPPDATA%\AgentCanvas`。单独测试可用 `AgentCanvas.exe --data-dir "D:\AgentCanvas-Test"`。退出后备份整个数据目录，其中含图片、授权和本机配对密钥。
 
@@ -92,10 +96,10 @@ dotnet test AgentCanvas.slnx -c Release --no-restore --logger "trx;LogFileName=A
 
 ## 打包
 
-使用 PowerShell 7.2 以上。默认生成带 .NET 与 ASP.NET Core 10.0.12 的 Windows x64 目录、ZIP 和 SHA-256 校验文件。打包脚本检查第三方许可清单并逐项核对 ZIP。已存在的版本不会被覆盖，可用 `-Destination` 指定新的输出父目录。
+使用 PowerShell 7.2 以上。默认生成依赖本机 .NET 10 和 ASP.NET Core 10 的 Windows x64 目录、ZIP 和 SHA-256 校验文件。版本从 [Directory.Build.props](Directory.Build.props) 读取。打包脚本检查第三方许可清单并逐项核对 ZIP。已存在的版本不会被覆盖，可用 `-Destination` 指定新的输出父目录。
 
 ```powershell
 ./eng/Publish-Windows.ps1 -PackageSource "$HOME/.nuget/packages"
 ```
 
-上面的命令复用本地依赖和运行库缓存。缺少所需包时，去掉 `-PackageSource` 使用已配置的 NuGet 源。
+上面的命令复用本地缓存。缺少所需包时，去掉 `-PackageSource` 使用已配置的 NuGet 源。需要另行制作包含运行库的测试包时，可加 `-SelfContained`。
