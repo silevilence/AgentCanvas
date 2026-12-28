@@ -623,3 +623,117 @@ let T33_lookup_authorized_components_and_recheck () = scenario (fun w c -> task 
     Assert.Equal(b,w.Document.Items[1])
     Assert.Equal(3,w.Document.Items.Length)
 })
+
+open Avalonia.Input.Platform
+
+[<Fact>]
+let T37_loopback_only_reopen_conflict_revoke_preserve_images () = task {
+    let root = newStore()
+    let mutable original,edit,first,later,clone,cloneView = "","","","","",""
+    let mutable oldAsset,newAsset = "",""
+    let mutable endpoint = Unchecked.defaultof<Uri>
+    let picture c id = task {
+        let! result = call c "read_canvas" ["canvas_id",id;"output","image"]
+        good result
+        return (result.Content[1] :?> ImageContentBlock).DecodedData.ToArray()
+    }
+    let assertStopped () =
+        let listeners = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
+        Assert.False(listeners |> Array.exists (fun a -> a.Port=endpoint.Port && a.Address=IPAddress.Loopback))
+    do! scenarioAt root (fun w c -> task {
+        endpoint <- w.Server.Endpoint
+        Assert.Equal("127.0.0.1",endpoint.Host)
+        let tray = TraySession w
+        use a = Images.synthetic 1280 720 "#C9EDFB"
+        use b = Images.synthetic 1280 720 "#FCE3BD"
+        Images.paste w a
+        original <- w.Document.Id
+        oldAsset <- w.Document.Items[0].Asset
+        first <- w.Share()
+        edit <- w.ShareEditable()
+        let! reply = call c "copy_canvas" ["canvas_id",first;"image",false]
+        good reply
+        clone <- (json reply).["editId"].GetValue<string>()
+        cloneView <- (json reply).["readId"].GetValue<string>()
+        click w "toggleLock"
+        do! w.Clipboard.SetBitmapAsync b
+        click w "replaceImage"
+        click w "toggleLock"
+        later <- w.Share()
+        newAsset <- w.Document.Items[0].Asset
+        Assert.NotEqual<string>(oldAsset,newAsset)
+        tray.Minimize()
+        let! live = readId c edit
+        good live
+        tray.Restore()
+        Assert.Equal(endpoint,w.Server.Endpoint)
+    })
+    assertStopped()
+    do! scenarioAt root (fun w c -> task {
+        endpoint <- w.Server.Endpoint
+        let! frozen = picture c first
+        let! duplicate = picture c cloneView
+        let! current = picture c edit
+        Assert.Equal<byte array>(frozen,duplicate)
+        Assert.False((frozen=current))
+        evidence "37-frozen.png" frozen
+        evidence "37-current.png" current
+        let! independent = change c clone 1 [|addRect 400|]
+        good independent
+        let! modified = picture c clone
+        evidence "37-copy.png" modified
+        Assert.False((frozen=modified))
+        for token,asset,n in [clone,oldAsset,2;first,oldAsset,1;later,newAsset,1;edit,newAsset,1] do
+            Assert.True(w.OpenId token)
+            Assert.Equal<string>(asset,w.Document.Items[0].Asset)
+            Assert.Equal(n,w.Document.Items.Length)
+        Assert.Equal(original,w.Document.Id)
+        pump()
+        screenshot w "37-reopened.png"
+        let stale = w.Document.Version
+        drag w (find "tile_rect" w |> center w) (Images.position w 406. 314.)
+        let version = w.Document.Version
+        Assert.Equal(stale+1,version)
+        let afterGesture = w.Document
+        let! refused = change c edit stale [|addRect 702;addRect 744|]
+        rejected refused
+        Assert.Contains(string version,body refused)
+        Assert.Equal(afterGesture,w.Document)
+        w.Revoke edit
+        let! denied = change c edit version [|addRect 702|]
+        rejected denied
+        Assert.Equal(afterGesture,w.Document)
+        w.Revoke first
+        let! deniedView = readId c first
+        rejected deniedView
+        let! active = readId c later
+        good active
+        evidence "37-versions.txt" (Text.Encoding.UTF8.GetBytes($"stale={stale} current={version} rejected=true unchanged=true"))
+    })
+    assertStopped()
+    do! scenarioAt root (fun w c -> task {
+        endpoint <- w.Server.Endpoint
+        w.OpenDocument original
+        pump()
+        let! denied = change c edit w.Document.Version [|addRect 255|]
+        rejected denied
+        let! invalid = readId c first
+        rejected invalid
+        let! active = readId c later
+        good active
+        w.Revoke later
+        let! closed = readId c later
+        rejected closed
+        for token in [cloneView;clone] do
+            let! own = readId c token
+            good own
+        do! w.Server.Stop()
+        assertStopped()
+        let n = w.Document.Items.Length
+        drag w (find "tile_circle" w |> center w) (Images.position w 875. 340.)
+        Assert.Equal(n+1,w.Document.Items.Length)
+        let logs = IO.Directory.GetFiles(root,"*.log",IO.SearchOption.AllDirectories)
+        Assert.Empty logs
+    })
+    assertStopped()
+}
