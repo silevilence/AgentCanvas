@@ -442,3 +442,56 @@ let T38_examples_are_native_editable_and_independent () = ui (fun () ->
     screenshot tips "38-help.png"
     tips.Close()
     w.Close())
+
+[<Fact>]
+let T38_mixed_symbol_round_trip_via_selection () = ui (fun () ->
+    let a = newStore()
+    let w = show a
+    use image = Images.synthetic 720 380 "#F2F5FB"
+    Images.paste w image
+    click w "toggleLock"
+    let p = Images.position w
+    Images.putText w (p 100. 56.) "确认这一步"
+    click w "tool_pen"
+    stroke w [|p 94. 102.;p 149. 110.;p 202. 92.;p 257. 101.|]
+    press w Key.V RawInputModifiers.None
+    press w Key.A RawInputModifiers.Control
+    Assert.Equal(3,(selection w).Length)
+    storeSelection w "我的交互" "自制" "批注按钮" |> ignore
+    let entry = Assert.Single w.Shelf.Books
+    let path = IO.Path.Combine(a,"mixed.agentcanvaslib")
+    (w.Shelf.Export entry.Key).Write path
+    w.Close()
+    let b = newStore()
+    let r = show b
+    r.ImportFile path
+    click (child r) "acceptImport"
+    let symbol = Assert.Single r.Shelf.Symbols
+    Assert.False(symbol.Shared)
+    Assert.DoesNotContain(r.Shelf.Available,fun s -> s.Key=symbol.Key)
+    r.ZoomAt(0.65,Point(500.,314.))
+    for x in [268.;766.] do place r symbol.Key x 314.
+    r.Fit()
+    pump()
+    let first,second = r.Document.Items[0],r.Document.Items[1]
+    Assert.Equal(first.W,second.W)
+    Assert.Equal(first.H,second.H)
+    let point = Images.position r (first.X+30.) (first.Y+50.)
+    drag r point point
+    editLabel r "换成我的文字"
+    let changed = r.Document.Items[0]
+    Assert.Equal("换成我的文字",(labelOf changed).Text)
+    Assert.Equal("确认这一步",(labelOf second).Text)
+    Assert.Equal(second,r.Document.Items[1])
+    let verify kind = Assert.Single(all changed |> Seq.filter (fun o -> o.Kind=kind))
+    Assert.Equal(4,(verify "pen").Points.Length)
+    Assert.False((verify "image").Background)
+    screenshot r "38-mixed.png"
+    let png = Rendering.png (Images.copyImage r)
+    let remove = manage r ("deleteBook_"+r.Shelf.Books[0].Key)
+    click remove "confirmDelete"
+    r.Close()
+    let reopened = show b
+    Assert.Empty reopened.Shelf.Books
+    Assert.Equal<byte array>(png,Rendering.png (Images.copyImage reopened))
+    reopened.Close())
