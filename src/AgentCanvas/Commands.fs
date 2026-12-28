@@ -45,7 +45,7 @@ module Commands =
         if isNull fields then fail "图形不能为空。"
         let existing = original.IsSome
         let kind = match original with Some old -> old.Kind | _ -> str fields "kind" "rect"
-        if not (List.contains kind ["circle";"rect";"diamond";"line";"arrow";"both";"tri";"star";"hex";"cloud";"cylinder";"chat";"text";"note";"pen";"high";"num"]) then
+        if not (Kinds.simple.Contains kind) then
             fail $"不支持绘制 {kind}。"
         let scaled key fallback = s.K * positive key 100000. (number fields key (fallback/s.K))
         let has key = fields.ContainsKey key

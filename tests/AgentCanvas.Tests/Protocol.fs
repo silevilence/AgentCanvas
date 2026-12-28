@@ -834,3 +834,21 @@ let T22_pen_cannot_mix_two_origins () = scenario (fun w c -> task {
         rejected failed
         Assert.Equal(snapshot,w.Document)
 })
+
+[<Fact>]
+let T10_named_stroke_roundtrips_after_fill () = scenario (fun w c -> task {
+    let! created = call c "create_canvas" ["items",box [|{|kind="rect";stroke="Orange"|}|];"editable",box true]
+    good created
+    Assert.True(w.OpenId ((json created).["editId"].GetValue<string>()))
+    pump()
+    let point = Images.position w 50. 45.
+    drag w point point
+    click w "fill"
+    let color = Avalonia.Media.Color.Parse w.Document.Items[0].Fill
+    Assert.Equal(56uy,color.A)
+    Assert.Equal(255uy,color.R)
+    Assert.Equal(165uy,color.G)
+    Assert.Equal(0uy,color.B)
+    let! stillReadable = call c "read_canvas" ["canvas_id",w.Share()]
+    good stillReadable
+})

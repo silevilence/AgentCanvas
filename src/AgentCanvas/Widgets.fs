@@ -195,9 +195,9 @@ module Widgets =
             if not (Scene.isSegment first || List.contains first.Kind ["text";"note";"pen";"high";"num";"image"]) then
                 icon "fill" "paint" "填充 · 浅色／实色／透明／白色" (fun () ->
                     board.Style(fun o ->
-                        let soft = "#38"+o.Stroke.TrimStart('#')
+                        let soft = (Draw.tint 56uy o.Stroke).Color.ToString()
                         let f =
-                            if o.Fill="#FFFFFF" && soft.Length=9 then soft
+                            if (Color.Parse o.Fill)=Colors.White then soft
                             elif o.Fill=o.Stroke then "#00000000"
                             elif o.Fill="#00000000" then "#FFFFFF"
                             else o.Stroke

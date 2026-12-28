@@ -42,6 +42,12 @@ type Document =
       Version: int
       Items: Item array }
 
+/// Wire tags are persisted verbatim. Keep capabilities with the shape names.
+module Kinds =
+    let outlined = set ["diamond";"tri";"hex";"star";"chat";"cylinder";"cloud"]
+    let simple = Set.union outlined (set ["circle";"rect";"line";"arrow";"both";"text";"note";"pen";"high";"num"])
+    let all = Set.union simple (set ["image";"grid";"group"])
+
 module Scene =
     let id () = Guid.NewGuid().ToString("N")
     let empty title = { Id = id(); Title = title; Version = 1; Items = [||] }
@@ -208,6 +214,50 @@ module Scene =
         if o.Kind="both" then yield head 0 1
     }
 
+    /// Hit testing and rendering use the very same non-rectangular paths.
+    let outline (o:Item) =
+        let pt u v = Point(o.X+u*o.W,o.Y+v*o.H)
+        let poly pairs =
+            let points = pairs |> Array.map (fun (u,v) -> pt u v)
+            let geometry = StreamGeometry()
+            use g = geometry.Open()
+            g.BeginFigure(points[0],true)
+            for i in 1..points.Length-1 do g.LineTo points[i]
+            g.EndFigure true
+            geometry
+        match o.Kind with
+        | "diamond" -> poly [|0.,0.5;0.5,0.;1.,0.5;0.5,1.|]
+        | "tri" -> poly [|0.,1.;0.5,0.;1.,1.|]
+        | "hex" -> poly [|0.,0.5;0.25,0.;0.75,0.;1.,0.5;0.75,1.;0.25,1.|]
+        | "star" ->
+            poly [| for i in 0..9 do
+                       let a = float i * System.Math.PI/5.
+                       let radius = if i%2=0 then 0.5 else 0.23
+                       0.5+sin a*radius,0.5-cos a*radius |]
+        | "chat" -> poly [|0.,0.;1.,0.;1.,0.75;0.4,0.75;0.12,1.;0.12,0.75;0.,0.75|]
+        | "cylinder" | "cloud" ->
+            let geometry = StreamGeometry()
+            do
+                use g = geometry.Open()
+                if o.Kind="cylinder" then
+                    g.BeginFigure(pt 0. 0.15,true)
+                    g.CubicBezierTo(pt 0. -0.04,pt 1. -0.04,pt 1. 0.15)
+                    g.LineTo(pt 1. 0.85)
+                    g.CubicBezierTo(pt 1. 1.04,pt 0. 1.04,pt 0. 0.85)
+                    g.EndFigure true
+                    for v in [0.15;0.5] do
+                        g.BeginFigure(pt 0. v,false)
+                        g.CubicBezierTo(pt 0. (v+0.19),pt 1. (v+0.19),pt 1. v)
+                        g.EndFigure false
+                else
+                    g.BeginFigure(pt 0.21 1.,true)
+                    g.CubicBezierTo(pt -0.05 1.,pt -0.09 0.42,pt 0.2 0.4)
+                    g.CubicBezierTo(pt 0.24 -0.08,pt 0.68 -0.16,pt 0.78 0.31)
+                    g.CubicBezierTo(pt 1.05 0.3,pt 1.1 1.,pt 0.8 1.)
+                    g.EndFigure true
+            geometry
+        | unknown -> raise(CanvasError $"不支持绘制 {unknown}。")
+
     let rec hit zoom (p:Point) (o:Item) =
         let p = local o p
         let t = 5./zoom+o.Weight/2.
@@ -218,13 +268,16 @@ module Scene =
                 if ps.Length=1 then distance p ps[0]<=t
                 else ps |> Array.pairwise |> Array.exists (fun (a,b) -> near t p a b))
         elif not ((r.Inflate t).Contains p) then false
+        elif Kinds.outlined.Contains o.Kind then
+            let contour = outline o
+            ((Color.Parse o.Fill).A>0uy && contour.FillContains p) ||
+            contour.StrokeContains(Pen(Brushes.Black,2.*t,lineJoin=PenLineJoin.Round),p)
         else
             let x,y = abs(p.X-r.Center.X),abs(p.Y-r.Center.Y)
             let includes margin =
                 let a,b = r.Width/2.+margin,r.Height/2.+margin
                 if a<=0. || b<=0. then false
                 elif o.Kind="circle" || o.Kind="num" then (x/a)**2. + (y/b)**2. <= 1.
-                elif o.Kind="diamond" then x/a + y/b <= 1.
                 else x<=a && y<=b
             includes t && (hasText o || (Color.Parse o.Fill).A>0uy || not(includes -t))
 

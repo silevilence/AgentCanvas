@@ -570,3 +570,20 @@ let T38_tool_defaults_aspect_duplicate_order_and_precise_dimensions () = ui (fun
     press w Key.Z RawInputModifiers.Control
     Assert.Equal(scaled,w.Document.Items[0])
     w.Close())
+
+[<Fact>]
+let T10_polygon_outline_and_empty_corners () = ui (fun () ->
+    let w = show (newStore())
+    for kind in ["tri";"star";"hex";"diamond";"cloud";"cylinder";"chat"] do
+        drag w (find ("tile_"+kind) w |> center w) (at w 330. 245.)
+        let obj = Assert.Single w.Document.Items
+        let corner = if kind="chat" then 0.85,0.95 else 0.01,0.01
+        let blank = at w (obj.X+fst corner*obj.W) (obj.Y+snd corner*obj.H)
+        drag w (at w 705. 300.) (at w 705. 300.)
+        drag w blank blank
+        Assert.True((selection w).IsEmpty,kind)
+        let center = at w (obj.X+obj.W*0.5) (obj.Y+obj.H*0.5)
+        drag w center center
+        Assert.Equal<string list>([obj.Id],selection w)
+        press w Key.Delete RawInputModifiers.None
+    w.Close())
