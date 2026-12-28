@@ -10,6 +10,7 @@ let main args =
         Directory.CreateDirectory(isolated).FullName
     try
         match args with
+        | [|"native";exe|] -> Native.run (Path.GetFullPath exe) (root()) (fun _ _ -> ())
         | [|"prepare"|] ->
             let sample = Sample.prepare (root())
             printfn "Prepared %s and %s, %dx%d annotated bitmap." sample.A.Title sample.B.Title sample.Annotated.Items[0].SourceW sample.Annotated.Items[0].SourceH

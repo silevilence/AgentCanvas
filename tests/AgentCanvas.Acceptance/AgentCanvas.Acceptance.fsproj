@@ -12,6 +12,9 @@
   <ItemGroup>
     <Compile Include="Host.fs" />
     <Compile Include="Sample.fs" />
+    <Compile Include="Interop.fs" />
+    <Compile Include="Automation.fs" />
+    <Compile Include="Native.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 </Project>
