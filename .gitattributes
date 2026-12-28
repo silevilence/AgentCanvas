@@ -6,3 +6,5 @@
 *.md text eol=lf
 *.png binary
 *.ico binary
+*.excalidrawlib -text
+*.jpg binary

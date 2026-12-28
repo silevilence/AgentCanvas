@@ -24,12 +24,13 @@
     <Compile Include="Draw.fs" />
     <Compile Include="Templates.fs" />
     <Compile Include="PackedLibrary.fs" />
+    <Compile Include="JsonFields.fs" />
+    <Compile Include="Excalidraw.fs" />
     <Compile Include="Importer.fs" />
     <Compile Include="Shelf.fs" />
     <Compile Include="LibraryDialogs.fs" />
     <Compile Include="Rendering.fs" />
     <Compile Include="Images.fs" />
-    <Compile Include="JsonFields.fs" />
     <Compile Include="Placement.fs" />
     <Compile Include="Commands.fs" />
     <Compile Include="CanvasTools.fs" />

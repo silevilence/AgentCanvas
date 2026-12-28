@@ -207,7 +207,7 @@ module LibraryDialogs =
     let pickImport (owner:Window) onPath notify =
         task {
             try
-                let format = FilePickerFileType("AgentCanvas 图形库",Patterns=[|"*.agentcanvaslib"|])
+                let format = FilePickerFileType("AgentCanvas 和 Excalidraw 图形库",Patterns=[|"*.agentcanvaslib";"*.excalidrawlib"|])
                 let! files = owner.StorageProvider.OpenFilePickerAsync(FilePickerOpenOptions(Title="导入图形库",FileTypeFilter=[|format|]))
                 if files.Count=1 then
                     let path = files[0].TryGetLocalPath()

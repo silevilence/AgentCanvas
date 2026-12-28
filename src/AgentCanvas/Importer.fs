@@ -7,11 +7,6 @@ open System.Text.Json
 open Avalonia.Media
 open Avalonia.Media.Imaging
 
-type LibraryPreview =
-    { Package: PackedLibrary
-      Warnings: string array
-      Skipped: string array }
-
 module PackageRules =
     let private check ok message = if not ok then raise(CanvasError message)
     let private color value = Color.TryParse(value:string) |> fst
@@ -80,9 +75,16 @@ module Importer =
         try
             use file = new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)
             if file.Length<=0L || file.Length>int64 LibraryFormat.maxBytes then raise(CanvasError "文件为空或超过 64 MiB。")
-            let pack = JsonSerializer.Deserialize<PackedLibrary>(file,LibraryFormat.options)
-            PackageRules.validate pack
-            {Package=pack;Warnings=[||];Skipped=[||]}
+            let preview =
+                if String.Equals(Path.GetExtension(path),".excalidrawlib",StringComparison.OrdinalIgnoreCase) then
+                    let root = Nodes.JsonNode.Parse(file).AsObject()
+                    if JsonFields.str root "type" ""<>"excalidrawlib" then raise(CanvasError "文件类型不是 Excalidraw 图形库。")
+                    Excalidraw.convert (Path.GetFileNameWithoutExtension path) root
+                else
+                    let pack = JsonSerializer.Deserialize<PackedLibrary>(file,LibraryFormat.options)
+                    {Package=pack;Warnings=[||];Skipped=[||]}
+            if preview.Package.Items.Length>0 || preview.Skipped.Length=0 then PackageRules.validate preview.Package
+            preview
         with
         | CanvasError _ -> reraise()
         | _ -> raise(CanvasError "图形库格式错误、数据损坏或文件不可读。")

@@ -1,0 +1,134 @@
+namespace AgentCanvas
+
+open System
+open System.Collections.Generic
+open System.Text.Json.Nodes
+open Avalonia
+open Avalonia.Media
+open JsonFields
+
+/// Geometry conversion only. No external references, script evaluation or font loading.
+module internal Excalidraw =
+    let private flag (f:JsonObject) (key:string) =
+        match f[key] with
+        | null -> false
+        | v -> v.GetValue<bool>()
+
+    let private rgba opacity text =
+        let raw = color text
+        if opacity=100. then raw
+        else
+            let c = Color.Parse raw
+            Color.FromArgb(byte (float c.A*opacity/100.),c.R,c.G,c.B).ToString()
+
+    let private path (f:JsonObject) x y shape =
+        let coord (v:JsonNode) =
+            let n = v.GetValue<float>()
+            if not (Double.IsFinite n) || abs n>1000000. then fail "点坐标无效"
+            n
+        match f["points"] with
+        | :? JsonArray as array when array.Count>0 ->
+            let values =
+                [|for pair in array do
+                      match pair with
+                      | :? JsonArray as xy when xy.Count>=2 -> Point(x+coord xy[0],y+coord xy[1])
+                      | _ -> fail "路径点必须是 [x,y]" |]
+            if Scene.isSegment shape && values.Length<2 then fail "折线缺少端点"
+            Scene.path values shape
+        | _ -> fail "没有可绘制的路径"
+
+    let private element warn (f:JsonObject) =
+        let x,y = number f "x" 0.,number f "y" 0.
+        let width,height = number f "width" 0.,number f "height" 0.
+        let opacity = number f "opacity" 100.
+        if opacity<0. || opacity>100. then fail "不透明度无效"
+        let stroke = str f "strokeColor" "#1B1B1F" |> rgba opacity
+        let fill = str f "backgroundColor" "transparent" |> rgba opacity
+        let weight = number f "strokeWidth" 1. |> positive "strokeWidth" 128.
+        if number f "roughness" 1.<>0. || str f "fillStyle" "solid"<>"solid" then
+            warn "手绘纹理及斜线填充会简化为平滑线和纯色。"
+        if str f "strokeStyle" "solid"<>"solid" || f["roundness"]<>null || str f "strokeSharpness" "sharp"="round" then
+            warn "虚线、圆角和曲线连接可能简化。"
+        if f["link"]<>null then warn "外部链接已忽略，不会打开。"
+        if number f "angle" 0.<>0. then fail "含旋转对象"
+        let baseShape =
+            {Scene.rectangle (min x (x+width)) (min y (y+height)) with
+                W=abs width;H=abs height;Stroke=stroke;Fill=fill;Weight=weight}
+        let kind = str f "type" ""
+        match kind with
+        | "rectangle" | "ellipse" | "diamond" ->
+            let mapped = if kind="rectangle" then "rect" elif kind="ellipse" then "circle" else kind
+            if width=0. || height=0. then fail "形状为空"
+            {baseShape with Kind=mapped}
+        | "text" ->
+            warn "文本使用本机字体，字形和换行可能变化。"
+            let value = str f "text" ""
+            if value.Length>4096 || String.IsNullOrEmpty value then fail "文本缺失或过长"
+            let font = number f "fontSize" 20. |> positive "fontSize" 2048.
+            let label = Draw.withText value {baseShape with Kind="text";FontSize=font}
+            if width>0. && height>0. then Scene.centered (Scene.bounds baseShape).Center label else label
+        | "line" | "arrow" | "freedraw" | "draw" ->
+            let isInk = kind="freedraw" || kind="draw"
+            if isInk then warn "自由笔迹保留轨迹，笔压会简化。"
+            let hasStart = not(String.IsNullOrEmpty(str f "startArrowhead" ""))
+            let hasEnd =
+                if f.ContainsKey "endArrowhead" then not (String.IsNullOrEmpty(str f "endArrowhead" ""))
+                else kind="arrow"
+            let mapped =
+                if isInk then "pen"
+                elif hasStart && hasEnd then "both"
+                elif hasStart || hasEnd then "arrow"
+                else "line"
+            let o = path f x y {baseShape with Kind=mapped}
+            if hasStart && not hasEnd then {o with Points=Array.rev o.Points} else o
+        | unsupported -> fail $"不支持图元 {unsupported}"
+
+    let private entries (root:JsonObject) =
+        if number root "version" 0.<>2. then fail "不支持该 Excalidraw 图形库版本。"
+        let raw = root["libraryItems"].AsArray()
+        [|for i in 0..raw.Count-1 do
+              let item = raw[i].AsObject()
+              let name = (str item "name" "").Trim()
+              (if name="" then $"组件 {i+1}" else name),item["elements"] |]
+
+    let convert title (root:JsonObject) =
+        let items = entries root
+        if items.Length=0 || items.Length>256 then fail "应有 1 到 256 个组件。"
+        let warnings = HashSet<string>()
+        let skipped = ResizeArray<string>()
+        let warn (text:string) = warnings.Add text |> ignore
+        let mutable objects,points = 0,0
+        let parts = ResizeArray<PortableSymbol>()
+        for name,node in items do
+            match node with
+            | :? JsonArray as elements ->
+                objects <- objects+elements.Count
+                for e in elements do
+                    match e with
+                    | :? JsonObject as shape ->
+                        match shape["points"] with
+                        | :? JsonArray as path -> points <- points+path.Count
+                        | _ -> ()
+                    | _ -> ()
+            | _ -> ()
+            if objects>4096 || points>100000 then fail "超过 4096 个对象或 10 万路径点。"
+            try
+                if name.Length>80 then fail "名称过长"
+                let shapes =
+                    [|for value in node.AsArray() do
+                          let f = value.AsObject()
+                          if not (flag f "isDeleted") then
+                              if f["groupIds"]<>null then warn "组件内分组按原顺序合并。"
+                              yield element warn f |]
+                let result =
+                    match shapes with
+                    | [||] -> fail "无可用图元"
+                    | [|o|] -> o
+                    | _ -> Scene.group shapes
+                let symbol = Scene.at (Point(0.,0.)) result
+                parts.Add {Name=name;Category="Excalidraw";Shape=symbol;Source="Excalidraw v2 · "+title}
+            with
+            | CanvasError reason -> skipped.Add(name+" · "+reason)
+            | _ -> skipped.Add(name+" · 条目结构无效")
+        let pack = {Format="agentcanvas-library";Version=1;Name=title;Items=parts.ToArray();Images=[||]}
+        {Package=pack;Skipped=skipped.ToArray();Warnings=warnings |> Array.ofSeq}

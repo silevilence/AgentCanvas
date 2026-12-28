@@ -123,7 +123,8 @@ module Scene =
     let adjust index (p:Point) (o:Item) =
         if isSegment o then
             let ends = vertices o
-            if distance p ends[1-index] < 3. then o
+            let tooClose i = i>=0 && i<ends.Length && distance p ends[i]<3.
+            if tooClose (index-1) || tooClose (index+1) then o
             else
                 ends[index] <- p
                 path ends o
@@ -206,7 +207,7 @@ module Scene =
                 elif o.Kind="circle" || o.Kind="num" then (x/a)**2. + (y/b)**2. <= 1.
                 elif o.Kind="diamond" then x/a + y/b <= 1.
                 else x<=a && y<=b
-            includes t && ((Color.Parse o.Fill).A>0uy || not(includes -t))
+            includes t && (hasText o || (Color.Parse o.Fill).A>0uy || not(includes -t))
 
     let rec inkBounds (o:Item) : Rect =
         let r = bounds o

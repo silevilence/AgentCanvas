@@ -50,3 +50,8 @@ type PackedLibrary =
             created <- false
         finally
             if created then File.Delete temporary
+
+type LibraryPreview =
+    { Package: PackedLibrary
+      Warnings: string array
+      Skipped: string array }
