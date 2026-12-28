@@ -365,3 +365,20 @@ let T16_moveable_paste_and_delayed_selection () = ui (fun () ->
     Assert.Equal(before,w.Document)
     Assert.Contains("画布已变化",(find "notice" w :?> TextBlock).Text)
     w.Close())
+
+[<Fact>]
+let T17_windows_dib_is_bottom_up_and_matches_png () = ui (fun () ->
+    use source = synthetic 543 315 "#E3EEF8"
+    let size = source.PixelSize
+    let data = Runtime.InteropServices.Marshal.AllocHGlobal(WinClipboard.dibSize size)
+    try
+        WinClipboard.fillDib source data
+        let read n = Runtime.InteropServices.Marshal.ReadInt32(data,n)
+        Assert.Equal(40,read 0)
+        Assert.Equal(543,read 4)
+        Assert.Equal(315,read 8)
+        Assert.Equal(32,(read 12) >>> 16)
+        for x,y in [8,8;535,8;8,307;535,307;270,157] do
+            let offset = 40+4*((size.Height-1-y)*size.Width+x)
+            Assert.Equal(pixel source x y &&& 0xFFFFFF,read offset &&& 0xFFFFFF)
+    finally Runtime.InteropServices.Marshal.FreeHGlobal data)

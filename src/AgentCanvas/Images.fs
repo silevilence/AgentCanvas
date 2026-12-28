@@ -126,10 +126,14 @@ module Images =
                     if not busy then
                         busy <- true
                         try
-                            do! owner.Clipboard.SetBitmapAsync bmp
-                            accepted <- true
-                            retain (bmp :> Bitmap)
-                            do! owner.Clipboard.FlushAsync()
+                            let handle = owner.TryGetPlatformHandle()
+                            if OperatingSystem.IsWindows() && not(isNull handle) && handle.HandleDescriptor="HWND" then
+                                do! WinClipboard.publish handle.Handle bmp
+                            else
+                                do! owner.Clipboard.SetBitmapAsync bmp
+                                accepted <- true
+                                retain (bmp :> Bitmap)
+                                do! owner.Clipboard.FlushAsync()
                             busy <- false
                             dialog.Close()
                             notify "已复制图片，可粘贴到对话中"
