@@ -10,6 +10,8 @@ let main args =
         Directory.CreateDirectory(isolated).FullName
     try
         match args with
+        | [|"ime";exe;"--test-wubi"|] ->
+            Native.runDesktop (Path.GetFullPath exe) (root()) Ime.verify
         | [|"native";exe|] -> Native.run (Path.GetFullPath exe) (root()) (fun _ _ -> ())
         | [|"prepare"|] ->
             let sample = Sample.prepare (root())

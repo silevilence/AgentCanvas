@@ -76,7 +76,8 @@ let private inspectImages (sample:Data) client =
 let private exercise exe proxy sample round pid hwnd (client:McpClient) runInteractive =
     checkSketch client sample.A sample.First
     checkSketch client sample.B sample.Second
-    if round=1 then
+    if round=0 then runInteractive pid hwnd
+    elif round=1 then
         post hwnd 0x0112 0xf020 0
         waitFor "minimize to tray" (fun () -> not (IsWindowVisible hwnd))
         assertTools client
@@ -136,6 +137,14 @@ let private runRound exe proxy (sample:Data) round callback =
                 instance.Kill()
                 instance.WaitForExit()
             printfn "Cleanup completed for the failed test instance."
+
+let runDesktop exe root callback =
+    SetProcessDpiAwarenessContext(-4n) |> ignore
+    let sample = Sample.prepare root
+    use proxy = new TcpListener(IPAddress.Loopback,0)
+    proxy.Start()
+    runRound exe proxy sample 0 callback
+    0
 
 let run exe root callback =
     SetProcessDpiAwarenessContext(-4n) |> ignore
