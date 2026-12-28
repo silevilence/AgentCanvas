@@ -51,47 +51,88 @@ module ToolResult =
             parts.Add(ImageContentBlock.FromBytes(ReadOnlyMemory<byte>(image),"image/png")))
         CallToolResult(Content=parts)
 
+/// The UI thread owns both the live document and its undo stack.
+type EditorHooks =
+    { WhenIdle: string -> Task
+      OnCommit: Document -> Document -> unit }
+    static member NoWindow = { WhenIdle=(fun _ -> Task.CompletedTask); OnCommit=(fun _ _ -> ()) }
+
+exception private WaitForEditor of Task
+
 /// Limit outstanding renders; all reads observe the same committed document as the desktop.
 [<McpServerToolType>]
-type CanvasTools(store:Store) =
+type CanvasTools(store:Store,editor:EditorHooks) =
     let slots = new SemaphoreSlim(4,4)
-    let run (action:unit -> CallToolResult) = task {
+
+    let run (ct:CancellationToken) (action:unit -> CallToolResult) = task {
         if not (slots.Wait 0) then return ToolResult.failure "画布繁忙，已有 4 个请求，请稍后重试。"
         else
             try
                 try
-                    let operation = Dispatcher.UIThread.InvokeAsync(Func<CallToolResult>(action))
-                    let! result = (operation.GetTask() : Task<CallToolResult>)
-                    return result
+                    let mutable answer = None
+                    while answer.IsNone do
+                        ct.ThrowIfCancellationRequested()
+                        let perform () =
+                            ct.ThrowIfCancellationRequested()
+                            try Choice1Of2(action())
+                            with WaitForEditor idle -> Choice2Of2 idle
+                        let request = Dispatcher.UIThread.InvokeAsync(Func<Choice<CallToolResult,Task>>(perform))
+                        let! result = request.GetTask().WaitAsync(ct)
+                        match result with
+                        | Choice1Of2 value -> answer <- Some value
+                        | Choice2Of2 idle -> do! idle.WaitAsync(ct)
+                    return answer.Value
                 with
                 | CanvasError msg -> return ToolResult.failure msg
+                | :? OperationCanceledException -> return ToolResult.failure "操作已取消。"
+                | :? Microsoft.Data.Sqlite.SqliteException -> return ToolResult.failure "本地存储不可用，未能完成操作。"
                 | _ -> return ToolResult.failure "操作失败，请检查输入或本机存储。"
             finally slots.Release() |> ignore
     }
 
-    let deliver (doc:Document) image =
+    let resolve token =
+        store.Resolve token |> Option.defaultWith (fun () -> Commands.fail "ID 无效或已撤销。")
+
+    let deliver (doc:Document) image editable =
         let output = if image then "both" else "objects"
         let info,picture = ToolResult.render store.Bitmap doc "read" output 1.
         store.Atomic(fun () ->
             store.Save doc
             info["readId"] <- JsonValue.Create(store.Share doc)
+            if editable then info["editId"] <- JsonValue.Create(store.Share(doc,editable=true))
             ToolResult.pack(info,picture))
 
     [<McpServerTool(Name="create_canvas",Destructive=false,OpenWorld=false);
-      Description("Create a local AgentCanvas drawing. items is an array of {kind: 'rect', x, y, width, height, stroke, fill, weight}. Return the readId to the user to open on this computer. PNG is included unless image=false.")>]
-    member _.Create(items:JsonObject array,
+      Description("Create a local AgentCanvas drawing. items is an array of {kind: 'rect', x, y, width, height, stroke, fill, weight}. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
+    member _.Create(items:JsonObject array, ct:CancellationToken,
                     [<Optional; DefaultParameterValue("Agent 画布")>] title:string,
-                    [<Optional; DefaultParameterValue(true)>] image:bool) =
-        run (fun () -> deliver (Commands.create title items) image)
+                    [<Optional; DefaultParameterValue(true)>] image:bool,
+                    [<Optional; DefaultParameterValue(false)>] editable:bool) =
+        run ct (fun () -> deliver (Commands.create title items) image editable)
+
+    [<McpServerTool(Name="apply_changes",Destructive=true,OpenWorld=false);
+      Description("Atomically edit a canvas by edit ID and its last read base_version. changes = [{op:'add',kind:'rect',x,y,width,height}, {op:'update',id,x,y,stroke}, {op:'delete',id}]. On conflict, read again. Only return the new readId and optional PNG to the user.")>]
+    member _.Apply(canvas_id:string, base_version:int, changes:JsonObject array, ct:CancellationToken,
+                   [<Optional; DefaultParameterValue(true)>] image:bool) =
+        run ct (fun () ->
+            let before,editable = resolve canvas_id
+            if not editable then Commands.fail "只读 ID 不能修改原图。"
+            let ready = editor.WhenIdle before.Id
+            if not ready.IsCompleted then raise(WaitForEditor ready)
+            if before.Version<>base_version then Commands.fail $"版本冲突，当前版本 {before.Version}。请重新读取后修改。"
+            let after = Commands.apply changes before
+            let answer = deliver after image false
+            editor.OnCommit before after
+            answer)
 
     [<McpServerTool(Name="read_canvas",ReadOnly=true,OpenWorld=false);
       Description("Read an authorized local drawing. output: both (default), objects or image (PNG). object_id limits the result to a single object. Use scale 0.5 for a thumbnail.")>]
-    member _.Read(canvas_id:string,
+    member _.Read(canvas_id:string, ct:CancellationToken,
                   [<Optional; DefaultParameterValue("both")>] output:string,
                   [<Optional; DefaultParameterValue("")>] object_id:string,
                   [<Optional; DefaultParameterValue(1.0)>] scale:float) =
-        run (fun () ->
-            let doc,editable = store.Resolve canvas_id |> Option.defaultWith (fun () -> raise(CanvasError "ID 无效或已撤销。"))
+        run ct (fun () ->
+            let doc,editable = resolve canvas_id
             let items =
                 if String.IsNullOrEmpty object_id then doc.Items
                 else

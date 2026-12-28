@@ -24,6 +24,11 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let mutable penStyle = { Scene.shape "pen" with Weight=3.; Stroke="#6345EC" }
     let mutable gesture = None
     let mutable editing = false
+    let mutable waiting : System.Threading.Tasks.TaskCompletionSource<unit> option = None
+    let signal () =
+        if not editing && gesture.IsNone then
+            waiting |> Option.iter (fun ready -> ready.TrySetResult() |> ignore)
+            waiting <- None
     let mutable cursor = Point()
     let mutable delta = Vector.Zero
     let mutable guides : float option * float option = None,None
@@ -59,6 +64,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             Scene.resize (Rect(x,y,max 6. (abs(p.X-cursor.X)),max 6. (abs(p.Y-cursor.Y)))) o
     let stop () =
         gesture <- None
+        signal()
         guides <- None,None
         delta <- Vector.Zero
         this.InvalidateVisual()
@@ -152,11 +158,21 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             e.Handled <- true
 
     member _.Busy = gesture.IsSome || editing
+    member _.WhenIdle : System.Threading.Tasks.Task =
+        if not this.Busy then System.Threading.Tasks.Task.CompletedTask
+        else
+            match waiting with
+            | Some pending -> pending.Task
+            | None ->
+                let next = System.Threading.Tasks.TaskCompletionSource<unit>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously)
+                waiting <- Some next
+                next.Task
     member _.Edit(o:Item,isNew) =
         if not (isReadOnly() || editing) then
             editing <- true
             Dialogs.editText (TopLevel.GetTopLevel this :?> Window) o.Text (fun result ->
                 editing <- false
+                signal()
                 match result with
                 | None -> if isNew then this.Reset()
                 | Some text ->

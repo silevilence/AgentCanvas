@@ -57,6 +57,7 @@ let T03_pairing_and_loopback () = task {
 open System.Text.Json.Nodes
 open ModelContextProtocol.Protocol
 open AgentCanvas.Tests.Desktop
+open Avalonia.Headless
 
 let call (c:McpClient) name (args:(string*obj) list) =
     c.CallToolAsync(name,Dictionary<string,obj>(dict args)).AsTask()
@@ -211,3 +212,109 @@ let T20_independent_grants_restart_revocation () = task {
             Assert.Throws<InvalidOperationException>(fun () -> w.ShareEditable() |> ignore) |> ignore
     })
 }
+
+let change c token version (ops:obj array) =
+    call c "apply_changes" ["canvas_id",token; "base_version",version; "changes",ops]
+
+let addRect x = box {| op="add"; kind="rect"; x=x; y=306; width=117; height=82 |}
+let moveRect id x = box {| op="update"; id=id; x=x |}
+let del id = box {| op="delete"; id=id |}
+
+[<Fact>]
+let T21_atomic_edits_match_desktop_and_undo () = scenario (fun w c -> task {
+    let tile = find "tile_rect" w |> center w
+    for x in [260.;500.] do drag w tile (at w x 280.)
+    let original = w.Document
+    let a,b = original.Items[0],original.Items[1]
+    let editor,viewer,v = w.ShareEditable(),w.Share(),original.Version
+    let submit = change c editor v
+    let! invalid = submit [|del b.Id;moveRect a.Id 15;del "wrong"|]
+    rejected invalid
+    let! ro = change c viewer v [|del b.Id|]
+    rejected ro
+    Assert.Equal(original,w.Document)
+    let! ok = submit [|addRect 622;moveRect a.Id 10;del b.Id|]
+    good ok
+    let after = w.Document
+    Assert.Equal(2,after.Items.Length)
+    Assert.Equal(a.Id,after.Items[0].Id)
+    Assert.Equal(10.,after.Items[0].X)
+    Assert.Equal(622.,after.Items[1].X)
+    Assert.Equal(v+1,after.Version)
+    Assert.Equal(after.Version,(json ok).["version"].GetValue<int>())
+    Assert.DoesNotContain(editor,body ok)
+    let frozen = (json ok).["readId"].GetValue<string>()
+    let png = (ok.Content[1] :?> ImageContentBlock).DecodedData.ToArray()
+    let clipboard = Images.copyImage w
+    Assert.Equal<byte array>(png,Rendering.png clipboard)
+    press w Avalonia.Input.Key.Z Avalonia.Input.RawInputModifiers.Control
+    Assert.Equal<Item array>(original.Items,w.Document.Items)
+    Assert.Equal(v+2,w.Document.Version)
+    let! stale = submit [|del b.Id|]
+    rejected stale
+    Assert.Contains(string w.Document.Version,body stale)
+    let! fresh = readId c editor
+    good fresh
+    let! retry = change c editor ((json fresh).["version"].GetValue<int>()) [|del b.Id|]
+    good retry
+    w.Revoke editor
+    let! denied = change c editor w.Document.Version [|del a.Id|]
+    rejected denied
+    Assert.Equal(a,Assert.Single(w.Document.Items))
+    Assert.True(w.OpenId frozen)
+    Assert.True(w.IsReadOnly)
+    Assert.Equal(after,w.Document)
+})
+
+[<Fact>]
+let T21_storage_failure_and_creator_credential () =
+    let dir = newStore()
+    scenarioAt dir (fun w c -> task {
+        let create more =
+            call c "create_canvas" (["items",box [|rect 10 10 100|]] @ more)
+        let! ro = create []
+        good ro
+        Assert.DoesNotContain("editId",body ro)
+        let! edit = create ["editable",box true]
+        good edit
+        let key = (json edit).["editId"].GetValue<string>()
+        Assert.True(w.OpenId key)
+        let before = w.Document
+        let grants = w.Grants.Length
+        use locked = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dir}/canvas.db;Pooling=False")
+        locked.Open()
+        use tx = locked.BeginTransaction()
+        let! failed = change c key before.Version [|addRect 600|]
+        rejected failed
+        tx.Rollback()
+        Assert.Equal(before,w.Document)
+        Assert.Equal(grants,w.Grants.Length)
+        let! read = readId c key
+        Assert.Single((json read).["items"].AsArray()) |> ignore
+        let! accepted = change c key before.Version [|addRect 600|]
+        good accepted
+        Assert.Equal(2,w.Document.Items.Length)
+    })
+
+[<Fact>]
+let T21_wait_for_human_then_serialize_two_clients () = scenario (fun w first -> task {
+    use! second = client w.Server
+    let p,q = at w 322. 233.,at w 410. 280.
+    drag w (find "tile_rect" w |> center w) p
+    let editor = w.ShareEditable()
+    let v = w.Document.Version
+    w.MouseDown(p,Avalonia.Input.MouseButton.Left)
+    w.MouseMove q
+    let during = change first editor v [|addRect 500|]
+    do! Task.Delay 200
+    Assert.False(during.IsCompleted)
+    w.MouseUp(q,Avalonia.Input.MouseButton.Left)
+    let! delayed = during
+    rejected delayed
+    Assert.Single(w.Document.Items) |> ignore
+    let current = w.Document.Version
+    let! race = Task.WhenAll [|change first editor current [|addRect 660|];change second editor current [|addRect 810|]|]
+    Assert.Single(race |> Array.filter (fun r -> r.IsError.GetValueOrDefault())) |> ignore
+    Assert.Equal(current+1,w.Document.Version)
+    Assert.Equal(2,w.Document.Items.Length)
+})

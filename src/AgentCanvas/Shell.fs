@@ -101,7 +101,6 @@ module Shell =
 type MainWindow(root:string) as this =
     inherit HostWindow()
     let store = new Store(root)
-    let server = LocalServer(store)
     let mutable mcpError = false
     let mutable unsaved = false
     let mutable doc =
@@ -127,6 +126,18 @@ type MainWindow(root:string) as this =
     let mutable feedback = ""
     let noticeTimer = DispatcherTimer(Interval=TimeSpan.FromSeconds 4.)
     let board = Board(store.Bitmap,(fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()),(fun () -> readOnly))
+    let viewing key = not readOnly && doc.Id=key
+    let server =
+        LocalServer(store,
+            { WhenIdle = fun key ->
+                if viewing key && unsaved then Commands.fail "画布有未保存修改，请先在桌面重试保存。"
+                if viewing key then board.WhenIdle else Threading.Tasks.Task.CompletedTask
+              OnCommit = fun before updated ->
+                (history before.Id).Record before.Items
+                if viewing before.Id then
+                    doc <- updated
+                    board.Reset()
+                    this.Notify $"Agent 已更新至版本 {doc.Version} · Ctrl+Z 可撤销" })
     do
         this.Title <- "AgentCanvas"
         this.Width <- 1280.
