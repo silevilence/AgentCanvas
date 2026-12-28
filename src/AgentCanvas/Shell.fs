@@ -12,7 +12,7 @@ open Avalonia.FuncUI.DSL
 open Avalonia.FuncUI.Hosts
 open Avalonia.FuncUI.Types
 
-type Command = Documents | New | Retry
+type Command = Documents | New | Retry | Pair
 
 module Shell =
     let heading (text:string) (size:float) =
@@ -31,7 +31,7 @@ module Shell =
             Button.onClick (fun _ -> invoke())
         ]
 
-    let view (doc:Document) (board:Board) unsaved dispatch : IView =
+    let view (doc:Document) (board:Board) unsaved (mcp:string) dispatch : IView =
         DockPanel.create [
             DockPanel.background "White"
             DockPanel.children [
@@ -48,6 +48,7 @@ module Shell =
                             heading "AgentCanvas" 20.
                             action "documents" (doc.Title + "  ⌄") (fun () -> dispatch Documents)
                             action "new" "＋" (fun () -> dispatch New)
+                            action "mcp" mcp (fun () -> dispatch Pair)
                             if unsaved then action "retry" "未保存 · 重试" (fun () -> dispatch Retry)
                         ]
                     ])
@@ -80,6 +81,8 @@ module Shell =
 type MainWindow(root:string) as this =
     inherit HostWindow()
     let store = new Store(root)
+    let server = LocalServer(store)
+    let mutable mcpError = false
     let mutable unsaved = false
     let mutable doc =
         match store.Recent |> Array.tryHead with
@@ -96,8 +99,17 @@ type MainWindow(root:string) as this =
         this.MinWidth <- 900.
         this.MinHeight <- 560.
         this.WindowStartupLocation <- WindowStartupLocation.CenterScreen
+        this.Opened.Add(fun _ ->
+            if store.GetSetting("enabled","0")="1" then
+                task {
+                    try do! server.Start(server.Endpoint.Port)
+                    with _ -> mcpError <- true
+                    this.Refresh()
+                } |> ignore)
         this.Closing.Add(fun e -> if unsaved then this.Retry(); e.Cancel <- unsaved)
-        this.Closed.Add(fun _ -> (store :> IDisposable).Dispose())
+        this.Closed.Add(fun _ ->
+            server.Stop().GetAwaiter().GetResult()
+            (store :> IDisposable).Dispose())
         this.Refresh()
 
     member _.Recent = store.Recent
@@ -128,6 +140,7 @@ type MainWindow(root:string) as this =
 
     member private _.Dispatch cmd =
         match cmd with
+        | Pair -> Connection.settings this store server (fun () -> mcpError <- false; this.Refresh())
         | Retry -> this.Retry()
         | _ when unsaved -> this.Retry()
         | New -> Dialogs.prompt this "新建画布" "未命名画布" this.NewDocument
@@ -145,4 +158,5 @@ type MainWindow(root:string) as this =
         board.InvalidateVisual()
         this.Retry()
     member private _.Refresh() =
-        (this :> IViewHost).Update(Some(Shell.view doc board unsaved this.Dispatch))
+        let state = if server.Running then "MCP 已开启" elif mcpError then "MCP 启动失败" else "MCP 未开启"
+        (this :> IViewHost).Update(Some(Shell.view doc board unsaved state this.Dispatch))

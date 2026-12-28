@@ -6,6 +6,8 @@
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="1.4.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.9" />
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
@@ -15,6 +17,7 @@
     <Compile Include="Scene.fs" />
     <Compile Include="Storage.fs" />
     <Compile Include="Dialogs.fs" />
+    <Compile Include="LocalServer.fs" />
     <Compile Include="Board.fs" />
     <Compile Include="Shell.fs" />
     <Compile Include="Program.fs" />

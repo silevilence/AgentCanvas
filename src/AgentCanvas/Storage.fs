@@ -29,7 +29,6 @@ type Store(root:string) =
     let command sql (args:(string*obj) list) =
         let cmd = db.CreateCommand()
         cmd.CommandText <- sql
-        cmd.Transaction <- null
         for k,v in args do cmd.Parameters.AddWithValue(k,v) |> ignore
         cmd
 
@@ -40,11 +39,21 @@ type Store(root:string) =
     do
         execute """
           PRAGMA journal_mode=WAL;
+          CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS canvases(
             id TEXT PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL,
             updated INTEGER NOT NULL, document TEXT NOT NULL
           );
         """ []
+
+    member _.GetSetting(key,fallback) =
+        use cmd = command "SELECT value FROM settings WHERE key=$key" ["$key",key]
+        match cmd.ExecuteScalar() with
+        | :? string as value -> value
+        | _ -> fallback
+
+    member _.SetSetting(key:string,value:string) =
+        execute "INSERT OR REPLACE INTO settings VALUES($key,$value)" ["$key",key; "$value",value]
 
     member _.Recent =
         use cmd = command "SELECT id,name FROM canvases ORDER BY updated DESC" []
