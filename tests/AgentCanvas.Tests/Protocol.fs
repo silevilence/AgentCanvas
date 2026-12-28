@@ -794,3 +794,33 @@ let T38_tray_restart_and_copy_codex_config () =
         Assert.Single((stored.Load w.Document.Id).Items) |> ignore
         return 0
     }),Threading.CancellationToken.None) :> Task
+
+[<Fact>]
+let T05_fifth_request_is_declined_and_slot_is_released () = scenario (fun w c -> task {
+    let p = at w 322. 233.
+    drag w (find "tile_rect" w |> center w) p
+    let editor = w.ShareEditable()
+    let read = w.Share()
+    let v = w.Document.Version
+    w.MouseDown(p,Avalonia.Input.MouseButton.Left)
+    w.MouseMove(at w 340. 235.)
+    let writes = [|for i in 1..4 -> change c editor v [|addRect (i*145)|]|]
+    try
+        do! Task.Delay 400
+        Assert.All(writes,fun job -> Assert.False(job.IsCompleted))
+        let! busy = (readId c read).WaitAsync(TimeSpan.FromSeconds 4.)
+        rejected busy
+        Assert.Contains("4",body busy)
+    finally
+        w.MouseUp(at w 340. 235.,Avalonia.Input.MouseButton.Left)
+    let! stale = Task.WhenAll writes
+    for result in stale do rejected result
+    let! back = readId c read
+    good back
+    Assert.Single w.Document.Items |> ignore
+    let! tooLarge = call c "create_canvas" ["items",box [|{|kind="rect";width=6400;height=5000|}|]]
+    rejected tooLarge
+    Assert.Contains("3200",body tooLarge)
+    let! ok = readId c editor
+    good ok
+})
