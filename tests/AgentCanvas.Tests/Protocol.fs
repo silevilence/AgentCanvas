@@ -476,3 +476,60 @@ let T24_tray_lifecycle_preserves_service () =
         again.Close()
         return 0
     }),Threading.CancellationToken.None) :> Task
+
+let puzzleOps (row:int) col text =
+    box {| row=row; column=col; text=text; fill=(if col=4 then "#00786D" else "#D6F5ED"); emphasis=(col=4) |}
+
+[<Fact>]
+let T26_grid_step_and_non_square () = scenario (fun w c -> task {
+    let grid rows cols cells = box {|kind="grid";rows=rows;columns=cols;labels=true;cellSize=90;caption="第 2 行第 4 列填几？";cells=cells|}
+    let create item = call c "create_canvas" ["items",[|item|];"editable",true]
+    let cells = [|"2";"3";"4";"?";"1"|] |> Array.mapi (fun i label -> puzzleOps 2 (i+1) label)
+    let! prompt = create (grid 5 5 cells)
+    good prompt
+    let info = json prompt
+    let starter = info["readId"].GetValue<string>()
+    let editor = info["editId"].GetValue<string>()
+    let key = info["items"].[0].["id"].GetValue<string>()
+    let setCell row col = box {|op="set_cell";id=key;row=row;column=col;text="5"|}
+    let explain = box {|op="update";id=key;caption="第 2 行已有 2、3、4、1，只缺 5。"|}
+    for row,col in [0,3;1,6] do
+        let! invalid = change c editor 1 [|explain;setCell row col|]
+        rejected invalid
+        let! unchanged = readId c editor
+        Assert.Equal(1,(json unchanged).["version"].GetValue<int>())
+    let! answer = change c editor 1 [|setCell 2 4;explain|]
+    good answer
+    let! stale = change c editor 1 [|setCell 3 5|]
+    rejected stale
+    evidence "26-puzzle.png" ((prompt.Content[1] :?> ImageContentBlock).DecodedData.ToArray())
+    evidence "26-answer.png" ((answer.Content[1] :?> ImageContentBlock).DecodedData.ToArray())
+    Assert.True(w.OpenId starter)
+    let puzzle = w.Document.Items[0]
+    Assert.Equal("?",puzzle.Cells[8].Value)
+    Assert.True(w.OpenId editor)
+    let solved = w.Document.Items[0]
+    Assert.Contains("只缺 5",solved.Text)
+    for i in 0..24 do
+        let expected = if i=8 then {puzzle.Cells[i] with Value="5"} else puzzle.Cells[i]
+        Assert.Equal(expected,solved.Cells[i])
+    let! live = readId c editor
+    let cell = (json live).["items"].[0].["cells"].[8]
+    Assert.Equal(2,cell["row"].GetValue<int>())
+    Assert.Equal(4,cell["column"].GetValue<int>())
+    Assert.Equal("5",cell["text"].GetValue<string>())
+    click w "fit"
+    let loc = Images.position w 360. 180.
+    drag w loc loc
+    click w "editCell"
+    let dlg = child w
+    Grids.setText dlg "value" "人"
+    click dlg "acceptGrid"
+    Assert.Equal("人",w.Document.Items[0].Cells[8].Value)
+    let! wide = create (grid 2 3 [|puzzleOps 2 3 "末"|])
+    good wide
+    Assert.True(w.OpenId ((json wide).["readId"].GetValue<string>()))
+    let last = w.Document.Items[0]
+    Assert.Equal(6,last.Cells.Length)
+    Assert.Equal("末",last.Cells[5].Value)
+})

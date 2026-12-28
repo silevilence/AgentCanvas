@@ -31,7 +31,17 @@ module ToolResult =
             value["stroke"] <- JsonValue.Create o.Stroke
             value["fill"] <- JsonValue.Create o.Fill
             value["weight"] <- JsonValue.Create (o.Weight/s.K)
-        if not (String.IsNullOrEmpty o.Text) then
+        if o.Kind="grid" then
+            value["rows"] <- JsonValue.Create o.Rows
+            value["columns"] <- JsonValue.Create o.Columns
+            value["labels"] <- JsonValue.Create o.Labels
+            value["cellSize"] <- JsonValue.Create (Puzzle.pitch o/s.K)
+            value["caption"] <- JsonValue.Create o.Text
+            let cells =
+                o.Cells |> Array.mapi (fun i c ->
+                    {|row=i/o.Columns+1;column=i%o.Columns+1;text=c.Value;fill=c.Fill;emphasis=c.Emphasis|})
+            value["cells"] <- JsonSerializer.SerializeToNode(cells,options)
+        elif not (String.IsNullOrEmpty o.Text) then
             value["text"] <- JsonValue.Create o.Text
             value["fontSize"] <- JsonValue.Create (o.FontSize/s.K)
         if o.Children.Length>0 then
@@ -139,7 +149,7 @@ type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
             ToolResult.pack(info,picture))
 
     [<McpServerTool(Name="create_canvas",Destructive=false,OpenWorld=false);
-      Description("Create a local AgentCanvas drawing. items is an array. Rect/circle/diamond/high/num use {kind,x,y,width,height,stroke,fill,weight}; lowercase kinds. Text/note/num need text and optionally fontSize. Line/arrow/both use x,y,x2,y2. Pen uses points:[[x,y],...]. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
+      Description("Create a local AgentCanvas drawing. items is an array. Rect/circle/diamond/high/num use {kind,x,y,width,height,stroke,fill,weight}; lowercase kinds. Text/note/num need text and optionally fontSize. Line/arrow/both use x,y,x2,y2. Pen uses points:[[x,y],...]. Grid: {kind:'grid',rows,columns,labels:true,caption,cellSize:72,cells:[{row:2,column:4,text:'?',fill:'#00786D',emphasis:true}]}. Rows and columns are 1-based. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
     member _.Create(items:JsonObject array, ct:CancellationToken,
                     [<Optional; DefaultParameterValue("Agent 画布")>] title:string,
                     [<Optional; DefaultParameterValue(true)>] image:bool,
@@ -147,7 +157,7 @@ type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
         run ct (fun () -> deliver (Commands.create title items) image editable)
 
     [<McpServerTool(Name="apply_changes",Destructive=true,OpenWorld=false);
-      Description("Atomically edit a canvas by edit ID and its last read base_version. changes = [{op:'add',kind:'rect',x,y,width,height}, {op:'update',id,x,y,stroke}, {op:'delete',id}]. Same kinds as create_canvas, e.g. add an arrow with x,y,x2,y2. Use original screenshot pixels if sourceWidth is present. On conflict, read again. Only return the new readId and optional PNG to the user.")>]
+      Description("Atomically edit a canvas by edit ID and its last read base_version. changes = [{op:'add',kind:'rect',x,y,width,height}, {op:'update',id,x,y,stroke}, {op:'delete',id}]. For a grid use {op:'set_cell',id,row,column,text,fill,emphasis} (1-based, omit unchanged fields) or {op:'update',id,caption}. Same kinds as create_canvas, e.g. add an arrow with x,y,x2,y2. Use original screenshot pixels if sourceWidth is present. On conflict, read again. Only return the new readId and optional PNG to the user.")>]
     member _.Apply(canvas_id:string, base_version:int, changes:JsonObject array, ct:CancellationToken,
                    [<Optional; DefaultParameterValue(true)>] image:bool) =
         run ct (fun () ->

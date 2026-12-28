@@ -122,10 +122,59 @@ module Commands =
                     Draw.withText text {o with FontSize=font*s.K}
             else o
 
+    let integer fields key required =
+        let number = number fields key required
+        if truncate number<>number then fail $"{key} 必须是整数。"
+        int number
+
+    let flag (fields:JsonObject) (key:string) fallback =
+        match fields[key] with
+        | null -> fallback
+        | v ->
+            try v.GetValue<bool>()
+            with _ -> fail $"{key} 应为布尔值。"
+
+    let private setCell (grid:Item) (f:JsonObject) =
+        if grid.Kind<>"grid" then fail "只能在网格上修改单格。"
+        let row,col = integer f "row" 0.,integer f "column" 0.
+        let cell = grid.Cells[Puzzle.index grid row col]
+        Puzzle.change row col { Value=str f "text" cell.Value
+                                Fill=str f "fill" cell.Fill |> color
+                                Emphasis=flag f "emphasis" cell.Emphasis } grid
+
+    let private readGrid (s:Space) (f:JsonObject) existing =
+        let o =
+            match existing with
+            | Some (grid:Item) ->
+                validateKeys ["op";"id";"x";"y";"labels";"caption"] f
+                Puzzle.describe (str f "caption" grid.Text) (flag f "labels" grid.Labels) grid
+            | None ->
+                validateKeys ["op";"kind";"x";"y";"labels";"caption";"rows";"columns";"cellSize";"cells"] f
+                let pitch = number f "cellSize" 72. |> positive "cellSize" 320.
+                if pitch<16. then fail "单格尺寸至少 16。"
+                let grid =
+                    Puzzle.create (integer f "rows" 0.) (integer f "columns" 0.)
+                                  (flag f "labels" true) (str f "caption" "") (pitch*s.K)
+                let grid = Scene.at (Avalonia.Point(s.Left,s.Top)) grid
+                match f["cells"] with
+                | null -> grid
+                | :? JsonArray as cells when cells.Count<=grid.Cells.Length ->
+                    (grid,cells)
+                    ||> Seq.fold (fun g node ->
+                        match node with
+                        | :? JsonObject as entry ->
+                            validateKeys ["row";"column";"text";"fill";"emphasis"] entry
+                            setCell g entry
+                        | _ -> fail "cells 中每项都需要 row 与 column。")
+                | _ -> fail "cells 应为数组，条目数量不能超过网格格数。"
+        Scene.at (Avalonia.Point(s.ToX(number f "x" (s.X o.X)),s.ToY(number f "y" (s.Y o.Y)))) o
+
     let createItem s (fields:JsonObject) =
         if isNull fields then fail "图形不能为空。"
-        validateKeys itemFields fields
-        parseItem s fields None
+        if str fields "kind" ""="grid" then readGrid s fields None
+        else
+            validateKeys itemFields fields
+            parseItem s fields None
 
     let create title (items:JsonObject array) =
         if isNull items || items.Length>2000 then fail "items 应为数组，最多 2000 项。"
@@ -133,8 +182,10 @@ module Commands =
         { Scene.empty title with Items=Array.map (createItem plain) items }
 
     let updateItem s (fields:JsonObject) (o:Item) =
-        validateKeys ("id"::List.except ["kind"] itemFields) fields
-        parseItem s fields (Some o)
+        if o.Kind="grid" then readGrid s fields (Some o)
+        else
+            validateKeys ("id"::List.except ["kind"] itemFields) fields
+            parseItem s fields (Some o)
 
     let apply (changes:JsonObject array) (doc:Document) =
         if isNull changes || changes.Length=0 || changes.Length>2000 then fail "一次修改应提供 1 至 2000 项变更。"
@@ -146,7 +197,7 @@ module Commands =
                 match str fields "op" "" with
                 | "add" ->
                     result.Add(createItem s fields)
-                | ("delete"|"update") as op ->
+                | ("delete"|"update"|"set_cell") as op ->
                     let key = str fields "id" ""
                     let index = result.FindIndex(fun o -> o.Id=key)
                     if index<0 then fail "找不到指定对象。"
@@ -154,8 +205,11 @@ module Commands =
                     if op="delete" then
                         validateKeys ["op";"id"] fields
                         result.RemoveAt index
+                    elif op="set_cell" then
+                        validateKeys ["op";"id";"row";"column";"text";"fill";"emphasis"] fields
+                        result[index] <- setCell result[index] fields
                     else result[index] <- updateItem s fields result[index]
-                | _ -> fail "操作 op 应为 add、update 或 delete。"
+                | _ -> fail "操作 op 应为 add、update、set_cell 或 delete。"
             with CanvasError msg -> fail $"第 {i+1} 项变更失败。{msg}")
         if result.Count>2000 then fail "画布对象过多。"
         { doc with Items=result.ToArray(); Version=doc.Version+1 }
