@@ -42,7 +42,7 @@ let drag (win:Window) a b =
     pump()
 let press (win:Window) key mods =
     win.KeyPress(key,mods,PhysicalKey.None,"")
-    win.KeyRelease(key,mods,PhysicalKey.None,"")
+    if win.IsVisible then win.KeyRelease(key,mods,PhysicalKey.None,"")
     pump()
 
 let newStore () = System.IO.Directory.CreateTempSubdirectory("AgentCanvasTests-").FullName
@@ -287,4 +287,50 @@ let T10_all_independent_and_degenerate_sizes () = ui (fun () ->
             Assert.Equal(40.,line.Points[0].U,2)
         press w Key.Delete RawInputModifiers.None
         Assert.Empty w.Document.Items
+    w.Close())
+
+let child (w:Window) =
+    pump()
+    w.OwnedWindows |> Seq.exactlyOne
+
+[<Fact>]
+let T11_chinese_text_commit_cancel_and_undo () = ui (fun () ->
+    let w = show (newStore())
+    let p = at w 300. 210.
+    let beginText () =
+        click w "tool_text"
+        drag w p p
+        child w
+    let dlg = beginText()
+    dlg.KeyTextInput "第 2 行"
+    press dlg Key.Enter RawInputModifiers.None
+    dlg.KeyTextInput "提交按钮咦"
+    press dlg Key.Back RawInputModifiers.None
+    let text = (find "editor" dlg :?> TextBox).Text.Replace("\r","")
+    Assert.Equal("第 2 行\n提交按钮",text)
+    click dlg "commitText"
+    let saved = Assert.Single w.Document.Items
+    Assert.Equal(text,saved.Text)
+    screenshot w "11-text.png"
+    click w "editText"
+    let cancel = child w
+    cancel.KeyTextInput "要取消"
+    press cancel Key.Escape RawInputModifiers.None
+    Assert.Equal(saved,Assert.Single w.Document.Items)
+    click w "editText"
+    let edit = child w
+    edit.KeyTextInput "新内容"
+    click edit "commitText"
+    Assert.Equal("新内容",w.Document.Items[0].Text)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal(saved,Assert.Single w.Document.Items)
+    let mid = at w (saved.X+20.) (saved.Y+14.)
+    drag w mid (mid+Vector(41.,20.))
+    Assert.Equal(saved.X+41.,w.Document.Items[0].X,2)
+    press w Key.Delete RawInputModifiers.None
+    Assert.Empty w.Document.Items
+    let blank = beginText()
+    blank.KeyTextInput "   "
+    click blank "commitText"
+    Assert.Empty w.Document.Items
     w.Close())

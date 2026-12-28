@@ -17,6 +17,8 @@ type Item =
       Stroke: string
       Fill: string
       Weight: float
+      Text: string
+      FontSize: float
       Points: Vertex array }
 
 type Document =
@@ -30,11 +32,12 @@ module Scene =
     let empty title = { Id = id(); Title = title; Version = 1; Items = [||] }
     let rectangle x y =
         { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.
-          Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Points = [||] }
+          Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||] }
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
     let move dx dy (o:Item) = { o with X=o.X+dx; Y=o.Y+dy }
     let at (p:Point) (o:Item) = move (p.X-o.X) (p.Y-o.Y) o
     let centered (p:Point) (o:Item) = at (Point(p.X-o.W/2.,p.Y-o.H/2.)) o
+    let hasText (o:Item) = o.Kind="text" || o.Kind="note"
     let isSegment (o:Item) = o.Kind="arrow" || o.Kind="line" || o.Kind="both"
 
     let vertices (o:Item) = o.Points |> Array.map (fun v -> Point(o.X+v.U,o.Y+v.V))
@@ -47,7 +50,8 @@ module Scene =
 
     let shape kind =
         let o = { rectangle 0. 0. with Kind=kind }
-        if isSegment o then
+        if kind="note" then { o with W=195.; H=110.; Fill="#FFF1A8"; FontSize=20. }
+        elif isSegment o then
             path [| Point(0.,60.);Point(124.,0.) |] o
         elif kind="star" || kind="diamond" then { o with W=98.; H=98. }
         else o
@@ -64,6 +68,7 @@ module Scene =
         let sx = if o.W=0. then 1. else r.Width/o.W
         let sy = if o.H=0. then 1. else r.Height/o.H
         { o with X=r.X; Y=r.Y; W=r.Width; H=r.Height
+                 FontSize=(if hasText o then o.FontSize*min sx sy else o.FontSize)
                  Points=Array.map (fun v -> { U=v.U*sx; V=v.V*sy }) o.Points }
 
     let adjust index (p:Point) (o:Item) =
@@ -78,6 +83,11 @@ module Scene =
             let left,top = index=0 || index=3,index<2
             let w = max 6. (if left then anchor.X-p.X else p.X-anchor.X)
             let h = max 6. (if top then anchor.Y-p.Y else p.Y-anchor.Y)
+            let w,h =
+                if hasText o then
+                    let k = min (240./o.FontSize) (max (6./o.FontSize) (max (w/o.W) (h/o.H)))
+                    o.W*k,o.H*k
+                else w,h
             let x = if left then anchor.X-w else anchor.X
             let y = if top then anchor.Y-h else anchor.Y
             resize (Rect(x,y,w,h)) o
@@ -122,7 +132,8 @@ module Scene =
     let inkBounds (o:Item) =
         let r = bounds o
         let visual =
-            if isSegment o then
+            if o.Kind="note" then Rect(o.X,o.Y-o.H*0.05,o.W,o.H*1.05)
+            elif isSegment o then
                 trails o |> Seq.concat |> Seq.fold (fun (area:Rect) p -> area.Union(Rect(p,Size(0.001,0.001)))) r
             else r
         visual.Inflate(o.Weight/2.)

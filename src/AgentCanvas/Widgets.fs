@@ -130,7 +130,7 @@ module Widgets =
 
     let toolbar (board:Board) =
         floating HorizontalAlignment.Center VerticalAlignment.Top [
-            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A"] do
+            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"text","文字 T";"note","便签 S"] do
                 if key="rect" then sep()
                 button ("tool_"+key) tip key "" (board.Tool=key) false true (fun () -> board.SetTool key)
         ]
@@ -160,7 +160,9 @@ module Widgets =
                     ])
                     Button.onClick (fun _ -> board.Style(fun o -> {o with Stroke=c}))
                 ]
-            if not (Scene.isSegment first) then
+            if Scene.hasText first then
+                icon "editText" "text" "编辑文字" (fun () -> board.Edit(first,false))
+            if not (Scene.isSegment first) && first.Kind<>"text" then
                 icon "fill" "paint" "填充 · 浅色／实色／透明／白色" (fun () ->
                     board.Style(fun o ->
                         let soft = "#38"+o.Stroke.TrimStart('#')
@@ -171,9 +173,18 @@ module Widgets =
                             else o.Stroke
                         {o with Fill=f}))
             sep()
-            icon "thinner" "minus" "线条变细" (fun () -> changeWeight -1.)
-            heading (sprintf "%g" first.Weight) 13.
-            icon "thicker" "plus" "线条加粗" (fun () -> changeWeight 1.)
+            if Scene.hasText first then
+                let font delta =
+                    board.Style(fun o ->
+                        if not (Scene.hasText o) then o
+                        else Draw.withText o.Text {o with FontSize=max 6. (min 240. (o.FontSize+delta))})
+                icon "smaller" "minus" "减小字号" (fun () -> font -2.)
+                heading (sprintf "%.0f" first.FontSize) 13.
+                icon "bigger" "plus" "增大字号" (fun () -> font 2.)
+            else
+                icon "thinner" "minus" "线条变细" (fun () -> changeWeight -1.)
+                heading (sprintf "%g" first.Weight) 13.
+                icon "thicker" "plus" "线条加粗" (fun () -> changeWeight 1.)
             sep()
             icon "delete" "trash" "删除 Delete" board.Delete
         ]

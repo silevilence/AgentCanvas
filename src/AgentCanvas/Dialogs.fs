@@ -79,3 +79,27 @@ module Dialogs =
             } |> ignore
         show owner dialog [status; input; row [button "再次复制" copy; button "完成" dialog.Close]]
         copy()
+
+    let editText owner (initial:string) (finish:string option -> unit) =
+        let dialog = window "编辑文字"
+        let input = TextBox(Name="editor",Text=initial,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,
+                            MaxLength=4096,MinHeight=136.,MaxHeight=310.,FontSize=17.)
+        let mutable result = None
+        let confirm () =
+            if not(System.String.IsNullOrWhiteSpace input.Text) then result <- Some input.Text
+            dialog.Close()
+        let ok = button "确定" confirm
+        ok.Name <- "commitText"
+        ok.Classes.Add "accent"
+        dialog.Opened.Add(fun _ -> input.Focus() |> ignore; input.SelectAll())
+        dialog.Closed.Add(fun _ -> finish result)
+        // Normal Enter is left to the platform IME and the multiline text box.
+        dialog.KeyDown.Add(fun e ->
+            if e.Key=Key.Enter && e.KeyModifiers.HasFlag KeyModifiers.Control then confirm()
+            elif e.Key=Key.Escape then dialog.Close())
+        show owner dialog [
+            text "输入文字"
+            input
+            text "Enter 换行，Ctrl + Enter 确定，Esc 取消"
+            row [button "取消" dialog.Close;ok]
+        ]

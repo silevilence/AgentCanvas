@@ -2,9 +2,25 @@ namespace AgentCanvas
 
 open Avalonia
 open Avalonia.Media
+open Avalonia.Media.TextFormatting
 
 module Draw =
     let brush (s:string) = SolidColorBrush(Color.Parse s)
+
+    let typeface = Typeface(FontFamily("Microsoft YaHei UI, Segoe UI, sans-serif"))
+
+    let layout (text:string) size color maxWidth =
+        new TextLayout(text,typeface,size,brush color,textWrapping=TextWrapping.Wrap,maxWidth=maxWidth)
+
+    let withText (text:string) (o:Item) =
+        let text = text.Replace("\r\n","\n").TrimEnd()
+        let note = o.Kind="note"
+        let margin = if note then 0.8*o.FontSize else 0.15*o.FontSize
+        let width = if note then max o.W (9.75*o.FontSize) else 32.*o.FontSize
+        use lines = layout text o.FontSize o.Stroke (width-2.*margin)
+        let w = if note then width else ceil(lines.WidthIncludingTrailingWhitespace+2.*margin+1.)
+        let h = max (if note then o.H else 0.) (ceil(lines.Height+2.*margin))
+        { o with Text=text; W=w; H=h }
 
     let polygon (ctx:DrawingContext) (fill:IBrush) (pen:IPen) (points:Point array) =
         let geometry = StreamGeometry()
@@ -24,6 +40,15 @@ module Draw =
         | "line" | "arrow" | "both" ->
             for points in Scene.trails o do
                 for i in 1..points.Length-1 do ctx.DrawLine(pen,points[i-1],points[i])
+        | "text" | "note" ->
+            let note = o.Kind="note"
+            if note then
+                polygon ctx fill null [|pt 0. 0.;pt 1. 0.;pt 1. 0.82;pt 0.92 1.;pt 0. 1.|]
+                polygon ctx (brush "#2F583900") null [|pt 1. 0.82;pt 0.92 0.82;pt 0.92 1.|]
+                ctx.DrawRectangle(brush "#779B8352",null,Rect(pt 0.34 -0.05,pt 0.66 0.08))
+            let margin = (if note then 0.8 else 0.15)*o.FontSize
+            use lines = layout o.Text o.FontSize o.Stroke (max 1. (o.W-2.*margin))
+            lines.Draw(ctx,Point(o.X+margin,o.Y+margin))
         | "circle" -> ctx.DrawEllipse(fill,pen,r)
         | "diamond" -> poly [|0.,0.5;0.5,0.;1.,0.5;0.5,1.|]
         | "tri" -> poly [|0.,1.;0.5,0.;1.,1.|]

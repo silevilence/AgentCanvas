@@ -20,6 +20,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     let mutable selection = Set.empty<string>
     let mutable tool = "select"
     let mutable gesture = None
+    let mutable editing = false
     let mutable cursor = Point()
     let mutable zoom = 1.
     let mutable pan = Vector.Zero
@@ -112,6 +113,19 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
             e.Pointer.Capture this
             e.Handled <- true
 
+    member _.Busy = gesture.IsSome || editing
+    member _.Edit(o:Item,isNew) =
+        if not (isReadOnly() || editing) then
+            editing <- true
+            Dialogs.editText (TopLevel.GetTopLevel this :?> Window) o.Text (fun result ->
+                editing <- false
+                match result with
+                | None -> if isNew then this.Reset()
+                | Some text ->
+                    let updated = Draw.withText text o
+                    if isNew then add updated else change (fun a -> if a.Id=o.Id then updated else a)
+                this.Focus() |> ignore)
+
     member _.Delete() =
         if not selection.IsEmpty && not (isReadOnly()) && gesture.IsNone then
             commit ((getDoc()).Items |> Array.filter (selected >> not))
@@ -135,7 +149,8 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
                     match (getDoc()).Items |> Array.tryFindBack (Scene.hit zoom p) with
                     | Some o ->
                         select (Set.singleton o.Id)
-                        if not (isReadOnly()) then gesture <- Some(Moving p)
+                        if Scene.hasText o && e.ClickCount=2 then this.Edit(o,false)
+                        elif not (isReadOnly()) then gesture <- Some(Moving p)
                     | None -> select Set.empty
         if gesture.IsSome then
             e.Pointer.Capture this
@@ -167,6 +182,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         | Some(Placing(_,o)) when visible cursor -> add (Scene.centered cursor o)
         | Some(Placing(start,o)) when Scene.distance start cursor * zoom < 4. ->
             add (Scene.centered (world (Rect(this.Bounds.Size).Center)) o)
+        | Some(Drawing(p,o)) when Scene.hasText o -> this.Edit(Scene.at p o,true)
         | Some(Drawing(p,o)) -> add (drawn p o)
         | _ -> ()
 
@@ -185,6 +201,8 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         | _ when e.KeyModifiers.HasFlag KeyModifiers.Control -> ()
         | Key.Space -> space <- true
         | Key.F -> this.Fit()
+        | Key.T -> this.SetTool "text"
+        | Key.S -> this.SetTool "note"
         | Key.V -> this.SetTool "select"
         | Key.H -> this.SetTool "hand"
         | Key.R -> this.SetTool "rect"
@@ -211,5 +229,5 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
                     ctx.DrawEllipse(Brushes.White,border,p,4.5/zoom,4.5/zoom)
         match gesture with
         | Some(Placing(_,o)) when visible cursor -> Draw.item ctx (Scene.centered cursor o)
-        | Some(Drawing(p,o)) -> Draw.item ctx (drawn p o)
+        | Some(Drawing(p,o)) when not(Scene.hasText o) -> Draw.item ctx (drawn p o)
         | _ -> ()
