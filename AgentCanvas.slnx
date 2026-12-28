@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/AgentCanvas/AgentCanvas.fsproj" />
+  <Project Path="tests/AgentCanvas.Tests/AgentCanvas.Tests.fsproj" />
+</Solution>
