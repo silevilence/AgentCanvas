@@ -72,6 +72,7 @@ module Dialogs =
             task {
                 try
                     do! owner.Clipboard.SetTextAsync value
+                    do! owner.Clipboard.FlushAsync()
                     status.Text <- "已复制到剪贴板"
                 with _ ->
                     status.Text <- "剪贴板不可用，请手动复制"

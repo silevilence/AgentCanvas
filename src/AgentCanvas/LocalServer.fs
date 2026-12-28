@@ -8,6 +8,7 @@ open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Hosting
 open Microsoft.AspNetCore.Http
 open Microsoft.Extensions.DependencyInjection
+open Microsoft.Extensions.Configuration
 open Microsoft.Extensions.Logging
 open ModelContextProtocol.Protocol
 open Avalonia.Controls
@@ -47,7 +48,11 @@ type LocalServer(store:Store,?editor:EditorHooks,?shelf:Shelf) =
     member _.Changed = changed.Publish
     member _.Start(port:int) = task {
         if app.IsSome then invalidOp "服务已启动"
-        let builder = WebApplication.CreateSlimBuilder()
+        let builder = WebApplication.CreateSlimBuilder(WebApplicationOptions(ContentRootPath=AppContext.BaseDirectory,Args=[||]))
+        // A desktop application has no ambient web-server endpoints. Ignore
+        // ASP.NET host configuration inherited from the launching directory.
+        builder.Configuration.Sources.Clear()
+        builder.Configuration.AddInMemoryCollection() |> ignore
         builder.Logging.ClearProviders() |> ignore
         builder.WebHost.UseUrls($"http://127.0.0.1:{port}").PreferHostingUrls(true) |> ignore
         builder.WebHost.ConfigureKestrel(fun k ->
@@ -71,37 +76,54 @@ type LocalServer(store:Store,?editor:EditorHooks,?shelf:Shelf) =
         changed.Trigger()
     }
 
-    member _.Stop() = task {
+    member _.Stop() : Task =
         match app with
-        | None -> ()
+        | None -> Task.CompletedTask
         | Some(web,stop) ->
             app <- None
-            stop.Cancel()
             changed.Trigger()
-            try
-                do! web.StopAsync().ConfigureAwait(false)
-                do! web.DisposeAsync().AsTask().ConfigureAwait(false)
-            finally stop.Dispose()
-    }
+            // Closing the last native window waits for port release. Hosting
+            // callbacks must not need the dispatcher's synchronization context.
+            Task.Run(Func<Task>(fun () -> task {
+                use _lifetime = stop
+                stop.Cancel()
+                do! web.StopAsync()
+                do! web.DisposeAsync().AsTask()
+            }))
 
 module Connection =
     let settings (owner:Window) (store:Store) (server:LocalServer) changed =
         let dialog = Dialogs.window "本机 MCP"
+        dialog.Width <- 486.
         let status = Dialogs.text ""
-        let port = TextBox(Text=string server.Endpoint.Port, MaxLength=5)
-        let copy = Dialogs.button "复制连接配置" (fun () ->
-            let data = Storage.encode {| url=server.Endpoint.AbsoluteUri; headers=Map ["Authorization","Bearer "+server.PairingKey] |}
+        let port = TextBox(Name="port",Text=string server.Endpoint.Port, MaxLength=5)
+        let config isCodex () =
+            let url = server.Endpoint.AbsoluteUri
+            let auth = "Bearer "+server.PairingKey
+            let data =
+                if isCodex then
+                    "[mcp_servers.agentcanvas]\nurl = \""+url+"\"\nhttp_headers = { Authorization = \""+auth+"\" }\n"
+                else Storage.encode {| url=url; headers=Map ["Authorization",auth] |}
             task {
                 try
                     do! dialog.Clipboard.SetTextAsync data
-                    status.Text <- "已复制。请粘贴到客户端设置，勿发到对话。"
+                    do! dialog.Clipboard.FlushAsync()
+                    status.Text <-
+                        if isCodex then "已复制。请粘贴到 Codex 的 config.toml，勿发到对话。"
+                        else "已复制。请粘贴到客户端设置，勿发到对话。"
                 with _ -> status.Text <- "剪贴板不可用，请重试。"
-            } |> ignore)
-        let toggle = Button()
+            } |> ignore
+        let copy = Dialogs.button "复制 JSON" (config false)
+        copy.Name <- "jsonConfig"
+        let codex = Dialogs.button "复制 Codex 配置" (config true)
+        codex.Name <- "codexConfig"
+        codex.Classes.Add "accent"
+        let toggle = Button(Name="toggleServer",Padding=Avalonia.Thickness(14.,9.),CornerRadius=Avalonia.CornerRadius(7.))
         let update () =
             status.Text <- if server.Running then "已开启 · " + server.Endpoint.AbsoluteUri else "服务已关闭"
             port.IsEnabled <- not server.Running
             copy.IsEnabled <- server.Running
+            codex.IsEnabled <- server.Running
             toggle.Content <- if server.Running then "停止服务" else "开启服务"
             toggle.IsEnabled <- true
             changed()
@@ -126,8 +148,8 @@ module Connection =
             } |> ignore)
         update()
         Dialogs.show owner dialog [
-            status; Dialogs.text "监听端口"; port
+            status; Dialogs.text "监听端口  ·  仅本机 127.0.0.1"; port
+            Dialogs.row [toggle;copy;codex]
             Dialogs.text "最小化到托盘后服务继续运行。退出应用后停止监听。"
-            Dialogs.text "仅允许本机连接。配置包含配对密钥，使用远程模型时，分享的内容可能随对话发送给该模型。"
-            Dialogs.row [toggle;copy]
+            Dialogs.text "连接配置包含配对密钥，请勿粘贴到对话。使用远程模型时，分享的图像和文字可能发送给该模型。"
         ]

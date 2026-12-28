@@ -108,6 +108,7 @@ type MainWindow(root:string) as this =
     inherit HostWindow()
     let store = new Store(root)
     let mutable mcpError = false
+    let mutable initialized = false
     let mutable unsaved = false
     let mutable doc =
         match store.Recent |> Array.tryHead with
@@ -172,13 +173,15 @@ type MainWindow(root:string) as this =
                 this.Step(e.Key=Key.Y || e.KeyModifiers.HasFlag KeyModifiers.Shift)
                 e.Handled <- true)
         this.Opened.Add(fun _ ->
-            board.Fit()
-            if store.GetSetting("enabled","0")="1" then
-                task {
-                    try do! server.Start(server.Endpoint.Port)
-                    with _ -> mcpError <- true
-                    this.Refresh()
-                } |> ignore)
+            if not initialized then
+                initialized <- true
+                board.Fit()
+                if store.GetSetting("enabled","0")="1" then
+                    task {
+                        try do! server.Start(server.Endpoint.Port)
+                        with _ -> mcpError <- true
+                        this.Refresh()
+                    } |> ignore)
         this.Closing.Add(fun e -> if unsaved then this.Retry(); e.Cancel <- unsaved)
         this.Closed.Add(fun _ ->
             noticeTimer.Stop()

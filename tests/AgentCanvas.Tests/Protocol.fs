@@ -737,3 +737,60 @@ let T37_loopback_only_reopen_conflict_revoke_preserve_images () = task {
     })
     assertStopped()
 }
+
+[<Fact>]
+let T38_tray_restart_and_copy_codex_config () =
+    DesktopSession.Instance.Dispatch<int>(Func<Task<int>>(fun () -> task {
+        let root = newStore()
+        let port =
+            use l = new System.Net.Sockets.TcpListener(IPAddress.Loopback,0)
+            l.Start()
+            (l.LocalEndpoint :?> IPEndPoint).Port
+        do
+            use data = new Store(root)
+            data.SetSetting("port",string port)
+            data.SetSetting("enabled","1")
+        let w = show root
+        let tray = TraySession w
+        let start = Diagnostics.Stopwatch.StartNew()
+        while not w.Server.Running && start.ElapsedMilliseconds<3000L do do! Task.Delay 20
+        Assert.True(w.Server.Running)
+        use! agent = client w.Server
+        w.ZoomAt(1.7,Avalonia.Point(430.,205.))
+        let before = w.OnScreen(Avalonia.Point(44.,40.))
+        tray.Minimize()
+        tray.Restore()
+        pump()
+        Assert.Equal(before,w.OnScreen(Avalonia.Point(44.,40.)))
+        let! items = agent.ListToolsAsync()
+        Assert.Equal(5,items.Count)
+        click w "mcp"
+        let settings = child w
+        screenshot settings "38-connection.png"
+        click settings "codexConfig"
+        let! config = settings.Clipboard.TryGetTextAsync()
+        Assert.Contains("[mcp_servers.agentcanvas]",config)
+        Assert.Contains(w.Server.Endpoint.AbsoluteUri,config)
+        // Never include the copied authorization header in a failure message.
+        Assert.True(config.Contains("Bearer "+w.Server.PairingKey))
+        settings.Close()
+        pump()
+        let startPoint = at w 350. 250.
+        drag w (find "tile_rect" w |> center w) startPoint
+        let grant = w.ShareEditable()
+        w.MouseDown(startPoint,Avalonia.Input.MouseButton.Left)
+        let waiting = change agent grant w.Document.Version [|addRect 750|]
+        do! Task.Delay 100
+        Assert.False(waiting.IsCompleted)
+        let exit = Diagnostics.Stopwatch.StartNew()
+        tray.Exit()
+        pump()
+        Assert.False(w.Server.Running)
+        Assert.True(exit.Elapsed < TimeSpan.FromSeconds 5.)
+        let! _ = Task.WhenAny(waiting :> Task,Task.Delay 2500)
+        Assert.True(waiting.IsCompleted)
+        if waiting.IsCompletedSuccessfully then rejected waiting.Result
+        use stored = new Store(root)
+        Assert.Single((stored.Load w.Document.Id).Items) |> ignore
+        return 0
+    }),Threading.CancellationToken.None) :> Task
