@@ -4,6 +4,7 @@ open System
 open Avalonia
 open Avalonia.Controls
 open Avalonia.Layout
+open Avalonia.Platform.Storage
 open Avalonia.Media
 
 module LibraryDialogs =
@@ -65,6 +66,45 @@ module LibraryDialogs =
         ] "saveSymbol" "保存组件" (fun () ->
             shelf.SaveSelection(book.Text,category.Text,name.Text,items) |> ignore)
 
+    let private export owner (shelf:Shelf) key =
+        try
+            let pack = shelf.Export key
+            let dialog = window "导出图库"
+            let scope = text $"{pack.Name} · {pack.Items.Length} 个组件，含 {pack.Images.Length} 张图片"
+            scope.Name <- "scope"
+            let status = text "仅包含所选图库、相关图片和来源说明，不包含分享权限。"
+            let mutable saving = false
+            let save () =
+                task {
+                    if not saving then
+                        saving <- true
+                        try
+                            let format = FilePickerFileType("AgentCanvas 图形库",Patterns=[|"*.agentcanvaslib"|])
+                            let title =
+                                if pack.Name.IndexOfAny(IO.Path.GetInvalidFileNameChars())>=0 then "我的图库" else pack.Name
+                            let options = FilePickerSaveOptions(SuggestedFileName=title+".agentcanvaslib",
+                                                                DefaultExtension="agentcanvaslib",FileTypeChoices=[|format|])
+                            let! file = dialog.StorageProvider.SaveFilePickerAsync options
+                            if not (isNull file) then
+                                let path = file.TryGetLocalPath()
+                                if String.IsNullOrWhiteSpace path then raise(CanvasError "请选择本机文件。")
+                                do! Threading.Tasks.Task.Run(fun () -> pack.Write path)
+                                status.Text <- "已导出图库"
+                        with
+                        | CanvasError msg -> status.Text <- msg
+                        | _ -> status.Text <- "写入失败，请确认目标位置可写且文件未被占用。"
+                        saving <- false
+                } |> ignore
+            dialog.Closing.Add(fun e -> if saving then e.Cancel <- true)
+            show owner dialog [
+                scope
+                status
+                row [control "cancel" "取消" dialog.Close;button "选择保存位置" save]
+                for item in pack.Items do
+                    row [Thumbnail(item.Shape,shelf.Bitmap,74.,48.);text $"{item.Name} · {item.Category}"]
+            ]
+        with CanvasError msg -> message owner "无法导出" msg
+
     let manage owner (shelf:Shelf) =
         let dialog = window "管理图库"
         dialog.Width <- 628.
@@ -79,6 +119,7 @@ module LibraryDialogs =
                 Border(Height=1.,Background=SolidColorBrush(Color.Parse "#E4E7F1"))
                 text $"{book.Name} · {book.Entries.Length} 个组件"
                 row [
+                    launch ("exportBook_"+k) "导出" (fun () -> export owner shelf k)
                     launch ("renameBook_"+k) "重命名图库" (fun () ->
                         rename owner "重命名图库" book.Name (fun name -> shelf.RenameBook(k,name)))
                     launch ("deleteBook_"+k) "删除图库" (fun () ->

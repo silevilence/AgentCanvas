@@ -223,3 +223,53 @@ let T30_create_empty_library_and_remove_entry () = ui (fun () ->
     Assert.Empty w.Shelf.Symbols
     Assert.Single w.Document.Items |> ignore
     w.Close())
+
+let packedLibrary (w:MainWindow) =
+    use image = Images.synthetic 360 190 "#F8F8F9"
+    Images.paste w image
+    click w "toggleLock"
+    let imageItem = w.Document.Items[0]
+    let _ = w.Shelf.SaveSelection("配图","背景","配图一",[|imageItem|])
+    place w "rect" 426. 270.
+    let _ = w.Shelf.SaveSelection("配图","组合","配图二",w.Document.Items)
+    let other = Templates.text 16. Templates.navy "另一本库不导出的文字"
+    w.Shelf.SaveSelection("私人","注释","草稿",[|other|]) |> ignore
+    w.Shelf.Books[0]
+
+[<Fact>]
+let T31_pack_selected_library_offline () = ui (fun () ->
+    let root = newStore()
+    let w = show root
+    let book = packedLibrary w
+    let token = w.Share()
+    w.Shelf.UpdateEntry(book.Key,book.Entries[0].Key,fun entry -> {entry with Shared=true})
+    let d = manage w ("exportBook_"+book.Key)
+    Assert.Contains("2 个组件",(find "scope" d :?> TextBlock).Text)
+    Assert.Contains("1 张",(find "scope" d :?> TextBlock).Text)
+    click d "cancel"
+    let path = IO.Path.Combine(root,"pair.agentcanvaslib")
+    IO.File.WriteAllText(path,"旧文件")
+    let packed = w.Shelf.Export book.Key
+    do
+        use blocked = new IO.FileStream(path,IO.FileMode.Open,IO.FileAccess.Read,IO.FileShare.None)
+        let failure = Record.Exception(Action(fun () -> packed.Write path))
+        Assert.True((failure :? IO.IOException) || (failure :? UnauthorizedAccessException))
+    Assert.Equal("旧文件",IO.File.ReadAllText path)
+    packed.Write path
+    let payload = IO.File.ReadAllText path
+    for forbidden in ["另一本库";token;w.Server.PairingKey;"Shared";"shared";root;w.Document.Id;book.Key] do
+        Assert.DoesNotContain(forbidden,payload)
+    let json = Text.Json.Nodes.JsonNode.Parse payload
+    Assert.Equal("agentcanvas-library",json["format"].GetValue<string>())
+    Assert.Equal(1,json["version"].GetValue<int>())
+    let entries = json["items"].AsArray()
+    Assert.Equal(2,entries.Count)
+    Assert.Equal("本机自建",entries[0].["source"].GetValue<string>())
+    Assert.Equal("组合",entries[1].["category"].GetValue<string>())
+    let image = Assert.Single(json["images"].AsArray())
+    let png = image["png"].GetValue<string>() |> Convert.FromBase64String
+    use decoded = new Avalonia.Media.Imaging.Bitmap(new IO.MemoryStream(png))
+    Assert.Equal(PixelSize(360,190),decoded.PixelSize)
+    evidence "31-static.agentcanvaslib" (IO.File.ReadAllBytes path)
+    Assert.Equal(2,w.Shelf.Books.Length)
+    w.Close())

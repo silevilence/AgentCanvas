@@ -84,3 +84,18 @@ type Shelf(store:Store) =
         let book = byKey key
         store.DeleteBook book.Key
         refresh()
+
+    member _.Export key =
+        let book = byKey key
+        if book.Entries.Length=0 then raise(CanvasError "图库为空，请先存入组件。")
+        let items : PortableSymbol array =
+            book.Entries
+            |> Array.map (fun entry ->
+                {Name=entry.Name;Source=entry.Source;Category=entry.Category;Shape=Scene.clone entry.Shape})
+        let images =
+            items
+            |> Seq.collect (fun item -> LibraryFormat.resources item.Shape)
+            |> Seq.distinct
+            |> Seq.map (fun hash -> {Hash=hash;Png=store.GetImage hash})
+            |> Array.ofSeq
+        {Format="agentcanvas-library";Version=1;Name=book.Name;Items=items;Images=images}
