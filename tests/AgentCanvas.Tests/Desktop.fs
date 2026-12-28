@@ -38,9 +38,16 @@ let press (win:Window) key mods =
     win.KeyRelease(key,mods,PhysicalKey.None,"")
     pump()
 
+let newStore () = System.IO.Directory.CreateTempSubdirectory("AgentCanvasTests-").FullName
+let show root =
+    let w = MainWindow(root)
+    w.Show()
+    pump()
+    w
+
 [<Fact>]
 let T01_drag_select_delete () = ui (fun () ->
-    let win = MainWindow()
+    let win = MainWindow(newStore())
     win.Show()
     pump()
     let palette = find "tile_rect" win |> center win
@@ -63,3 +70,40 @@ let T01_drag_select_delete () = ui (fun () ->
     Assert.Single(win.Document.Items) |> ignore
     win.Close()
     Assert.False(win.IsVisible))
+
+[<Fact>]
+let T02_reopen_documents_and_retry_failed_save () = ui (fun () ->
+    let root = newStore()
+    let w = show root
+    w.Rename("甲")
+    drag w (find "tile_rect" w |> center w) (Point(500.,310.))
+    let a = w.Document
+    w.NewDocument("乙")
+    drag w (find "tile_rect" w |> center w) (Point(710.,410.))
+    let b = w.Document
+    w.Close()
+    let reopened = show root
+    Assert.Equal(2,reopened.Recent.Length)
+    reopened.OpenDocument(a.Id)
+    Assert.Equal(a,reopened.Document)
+    reopened.OpenDocument(b.Id)
+    Assert.Equal(b,reopened.Document)
+    use locked = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={root}/canvas.db;Pooling=False")
+    locked.Open()
+    use tx = locked.BeginTransaction()
+    reopened.Rename("乙修订")
+    Assert.True(reopened.Unsaved)
+    Assert.Equal("乙修订",reopened.Document.Title)
+    reopened.OpenDocument(a.Id)
+    Assert.Equal("乙修订",reopened.Document.Title)
+    tx.Rollback()
+    reopened.Retry()
+    Assert.False(reopened.Unsaved)
+    reopened.Close()
+    let again = show root
+    Assert.Equal(2,again.Recent.Length)
+    again.OpenDocument(b.Id)
+    Assert.Equal("乙修订",again.Document.Title)
+    again.OpenDocument(a.Id)
+    Assert.Equal(a,again.Document)
+    again.Close())

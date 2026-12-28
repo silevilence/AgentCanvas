@@ -1,0 +1,59 @@
+namespace AgentCanvas
+
+open Avalonia
+open Avalonia.Controls
+open Avalonia.Input
+open Avalonia.Layout
+open Avalonia.Media
+
+module Dialogs =
+    let text value =
+        TextBlock(Text=value, TextWrapping=TextWrapping.Wrap, VerticalAlignment=VerticalAlignment.Center)
+
+    let button label action =
+        let b = Button(Content=label, Padding=Thickness(14.,9.), CornerRadius=CornerRadius(7.))
+        b.Click.Add(fun _ -> action())
+        b
+
+    let panel (controls:Control list) =
+        let p = StackPanel(Spacing=12.)
+        controls |> List.iter p.Children.Add
+        p
+
+    let row (controls:Control list) =
+        let p = StackPanel(Spacing=8., Orientation=Orientation.Horizontal)
+        controls |> List.iter p.Children.Add
+        p
+
+    let window title =
+        Window(Title=title, Width=420., MaxHeight=620., SizeToContent=SizeToContent.Height,
+               CanResize=false, ShowInTaskbar=false, WindowStartupLocation=WindowStartupLocation.CenterOwner)
+
+    let show (owner:Window) (dialog:Window) children =
+        dialog.Content <- ScrollViewer(Content=panel children, Padding=Thickness 22.)
+        dialog.ShowDialog owner |> ignore
+
+    let prompt owner title initial submit =
+        let dialog = window title
+        let input = TextBox(Text=initial, MaxLength=80)
+        let confirm () =
+            let value = input.Text.Trim()
+            if value<>"" then
+                dialog.Close()
+                submit value
+        let ok = button "确定" confirm
+        ok.Classes.Add "accent"
+        dialog.Opened.Add(fun _ -> input.Focus() |> ignore; input.SelectAll())
+        input.KeyDown.Add(fun e ->
+            if e.Key=Key.Enter then confirm()
+            elif e.Key=Key.Escape then dialog.Close())
+        show owner dialog [text title; input; row [button "取消" dialog.Close;ok]]
+
+    let choices owner title (actions:(string*(unit -> unit)) list) =
+        let dialog = window title
+        let options =
+            actions |> List.map (fun (name,action) ->
+                let b = button name (fun () -> dialog.Close(); action())
+                b.HorizontalAlignment <- HorizontalAlignment.Stretch
+                b :> Control)
+        show owner dialog options
