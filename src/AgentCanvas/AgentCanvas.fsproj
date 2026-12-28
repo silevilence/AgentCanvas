@@ -47,4 +47,11 @@
     <Compile Include="Tray.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
+  <!-- Skia and HarfBuzz ship native PDBs as runtime assets even with DebugType=None. -->
+  <Target Name="ExcludeNativeDebugSymbols" AfterTargets="ResolvePackageAssets"
+          Condition="'$(SelfContained)' == 'true' and '$(DebugType)' == 'None'">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 </Project>
