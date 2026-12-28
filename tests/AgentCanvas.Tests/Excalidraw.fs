@@ -163,3 +163,60 @@ let T35_rotation_z_order_and_reusable_nested_groups () = ui (fun () ->
     Assert.True(Scene.distance q[2] ((Scene.handles changed)[2])<0.001)
     Assert.Equal(second,w.Document.Items[4])
     w.Close())
+
+[<Fact>]
+let T36_real_v1_matches_v2_preserves_source_and_supports_rename () = ui (fun () ->
+    let w = show (newStore())
+    let path = fixture "desktop-resolutions"
+    let bytes = File.ReadAllBytes path
+    let root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText path)
+    let elements = (root["library"].AsArray()[0]).ToJsonString()
+    let alternative = file ("""{"type":"excalidrawlib","version":2,"libraryItems":[{"elements":""" + elements + "}]}") |> Importer.read
+    let original = Importer.read path
+    Assert.Empty original.Skipped
+    Assert.Equal(4,original.Package.Items.Length)
+    Assert.Equal(4,original.Package.Items |> Array.map _.Name |> Array.distinct |> Array.length)
+    let rec comparable (item:Item) = {item with Id=""; Children=Array.map comparable item.Children}
+    Assert.Equal(comparable alternative.Package.Items[0].Shape,comparable original.Package.Items[0].Shape)
+    w.ImportFile path
+    click (child w) "cancel"
+    Assert.Empty w.Shelf.Books
+    w.ImportFile path
+    screenshot (child w) "36-preview.png"
+    click (child w) "acceptImport"
+    Assert.Equal(4,w.Shelf.Symbols.Length)
+    w.ImportFile path
+    click (child w) "acceptImport"
+    Assert.Equal(4,w.Shelf.Symbols.Length)
+    w.ImportFile path
+    click (child w) "keepBoth"
+    click (child w) "acceptImport"
+    Assert.Equal(8,w.Shelf.Symbols.Length)
+    let first = w.Shelf.Symbols[0]
+    Assert.Contains("v1",first.Source)
+    place w first.Key 473. 381.
+    w.Fit()
+    pump()
+    screenshot w "36-desktop.png"
+    click w "ungroup"
+    Assert.Equal(2,w.Document.Items |> Array.filter (fun o -> o.Kind="both") |> Array.length)
+    let select = w.Document.Items |> Array.find (fun o -> o.Kind="text" && o.Angle>1.)
+    let center = (Scene.bounds select).Center
+    clickAt w (Images.position w center.X center.Y)
+    editLabel w "原始高度"
+    Assert.Contains(w.Document.Items,fun o -> o.Text="原始高度")
+    Assert.Equal<byte array>(bytes,File.ReadAllBytes path)
+    w.Close())
+
+[<Fact>]
+let T36_unknown_version_and_bad_siblings () = ui (fun () ->
+    let old = """{"type":"excalidrawlib","version":1,"library":[null,[],[{"type":"rectangle","width":12,"height":14}],[{"type":"iframe"}]]}"""
+    let malformed = """{"type":"excalidrawlib","version":2,"libraryItems":[0,{"name":42},{"elements":null},{"elements":[{"type":"ellipse","width":42,"height":30}]}]}"""
+    for data in [old;malformed] do
+        let preview = file data |> Importer.read
+        Assert.Equal(3,preview.Skipped.Length)
+        Assert.Single preview.Package.Items |> ignore
+    let unknown = file (old.Replace("version\":1","version\":8"))
+    let before = File.ReadAllText unknown
+    Assert.Throws<CanvasError>(fun () -> Importer.read unknown |> ignore) |> ignore
+    Assert.Equal(before,File.ReadAllText unknown))

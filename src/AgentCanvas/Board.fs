@@ -295,6 +295,9 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         cursor <- world (e.GetPosition this)
         let active = gesture
         match active with
+        | Some(Moving p) when selection.Count>1 && Scene.distance p cursor * zoom<2. ->
+            // A click after ungrouping isolates one member. A drag moves the selection together.
+            hits p false |> Option.iter (fun item -> select (Set.singleton item.Id))
         | Some(Moving p) ->
             translate p e.KeyModifiers
             change preview

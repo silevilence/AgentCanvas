@@ -128,16 +128,27 @@ module internal Excalidraw =
         result
 
     let private entries (root:JsonObject) =
-        if number root "version" 0.<>2. then fail "不支持该 Excalidraw 图形库版本。"
-        let raw = root["libraryItems"].AsArray()
-        [|for i in 0..raw.Count-1 do
-              let item = raw[i].AsObject()
-              let name = (str item "name" "").Trim()
-              (if name="" then $"组件 {i+1}" else name),item["elements"] |]
+        let version = root["version"].GetValue<int>()
+        let raw =
+            match version with
+            | 1 -> root["library"].AsArray()
+            | 2 -> root["libraryItems"].AsArray()
+            | _ -> fail "不支持该 Excalidraw 图形库版本。"
+        if raw.Count=0 || raw.Count>256 then fail "应有 1 到 256 个组件。"
+        let entry index (value:JsonNode) =
+            let fallback = $"组件 {index+1}"
+            match version,value with
+            | 1,_ -> fallback,value
+            | 2,(:? JsonObject as item) ->
+                try
+                    let name = (str item "name" "").Trim()
+                    (if name="" then fallback else name),item["elements"]
+                with CanvasError _ -> fallback,null
+            | _ -> fallback,null
+        version,raw |> Seq.mapi entry |> Seq.toArray
 
     let convert title (root:JsonObject) =
-        let items = entries root
-        if items.Length=0 || items.Length>256 then fail "应有 1 到 256 个组件。"
+        let version,items = entries root
         let warnings = HashSet<string>()
         let skipped = ResizeArray<string>()
         let warn (text:string) = warnings.Add text |> ignore
@@ -165,7 +176,7 @@ module internal Excalidraw =
                               yield groups f,element warn f |]
                 let result = compose warn shapes
                 let symbol = Scene.at (Point(0.,0.)) result
-                parts.Add {Name=name;Category="Excalidraw";Shape=symbol;Source="Excalidraw v2 · "+title}
+                parts.Add {Name=name;Category="Excalidraw";Shape=symbol;Source= $"Excalidraw v{version} · {title}"}
             with
             | CanvasError reason -> skipped.Add(name+" · "+reason)
             | _ -> skipped.Add(name+" · 条目结构无效")
