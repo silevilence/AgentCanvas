@@ -1,0 +1,1 @@
+paste_ms=389 delete_ms=89 preview_copy_readback_ms=881

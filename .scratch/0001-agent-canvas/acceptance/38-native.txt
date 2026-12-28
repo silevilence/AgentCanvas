@@ -1,0 +1,11 @@
+Round 1. AgentCanvas PID 41144.
+Windows tray entry registered, only 127.0.0.1:54508 listening.
+Minimize, client continuity, second launch and single-window restore passed.
+Exit code 0, tray entry removed, port released, subsequent call failed.
+Round 2. AgentCanvas PID 19852.
+Windows tray entry registered, only 127.0.0.1:54508 listening.
+Reopened 草图甲 via the recent list, ID and geometry matched.
+Reopened 草图乙 via the recent list, ID and geometry matched.
+Old snapshot = blue, original = orange, edit of blue copy isolated. Revoked ID refused.
+Exit code 0, tray entry removed, port released, subsequent call failed.
+Persistence and silent process output passed, no outbound HTTP through isolated process proxy.

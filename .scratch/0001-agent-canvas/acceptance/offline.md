@@ -27,4 +27,8 @@
 | 底图和授权 | 同一后端重新读出的蓝底快照与杏色原图分别同上方两张对照图逐字节一致。撤销的编辑 ID 被拒。独立副本加矩形，原图未变。 |
 | 收尾 | 第二次显式退出同样返回 0，托盘项和端口消失，客户端断开。两个进程标准输出及错误输出均为空，数据目录无应用日志。 |
 
-重测命令为 `dotnet run --project tests/AgentCanvas.Acceptance -c Release -- native <AgentCanvas.exe 路径>`。先设置 `AGENTCANVAS_EVIDENCE`，运行 T19 和 T37 生成合成样本。独立进程部分与上一节的授权矩阵配合判断 01、02、24、37。第二轮同步检查的 11、17、19 中，输入法编码选错，WinForms 位图回读与原始 DIB 不同，聊天预览尚未确认。这些项单独复测。
+重测命令为 `dotnet run --project tests/AgentCanvas.Acceptance -c Release -- native <AgentCanvas.exe 路径>`。先设置 `AGENTCANVAS_EVIDENCE`，运行 T19 和 T37 生成合成样本。独立进程部分与上一节的授权矩阵配合判断 01、02、24、37。第二轮同步检查的 11、17、19 中，输入法编码选错，WinForms 位图回读与原始 DIB 不同，聊天预览尚未确认。这些项已[单独复测通过](clipboard.md)。
+
+## 免安装包复查
+
+使用 AgentCanvas 1.0.0 的 Windows x64 试用包及随包的 .NET 和 ASP.NET Core 10.0.12 重测原生进程。两轮分别为 41144、19852，均只在 127.0.0.1 绑定端口 54508。最小化、第二次启动唤回、最近列表、快照与原图换底、撤权、修改副本、退出和重新绑定均通过。两轮退出码都是 0。详见[脱敏结果](38-native.txt)。

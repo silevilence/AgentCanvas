@@ -1,0 +1,1 @@
+stale=5 current=6 rejected=true unchanged=true

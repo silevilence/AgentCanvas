@@ -1,8 +1,10 @@
-Status: needs-triage
+Status: ready-for-agent
 
 # AgentCanvas 需求分析与可行性讨论
 
 2026-12-28 · 需求讨论稿 · [图形库许可与格式](./excalidraw.md) · [验证进度](./progress.md)
+
+> 本文保留立项时的讨论和实验记录。已确认范围见[开发计划](./plan.md)，实际交付与兼容限制见[首版验收](./acceptance/report.md)。
 
 **结论：值得做，指定技术栈可行。** 最有用的体验是，用户把一张图交给 Agent，Agent 能指出“第 2 行第 4 列”或“按钮右侧”，用户还能把它画错的一条线单独删掉。为此，画布要保留可编辑对象，PNG 负责让任何能看图的聊天窗口显示同一份结果。
 
