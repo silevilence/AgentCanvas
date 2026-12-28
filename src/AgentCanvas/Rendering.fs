@@ -27,7 +27,7 @@ module Rendering =
             use ctx = bmp.CreateDrawingContext()
             ctx.DrawRectangle(Brushes.White,null,Rect(0.,0.,float pixels.Width,float pixels.Height))
             use _view = ctx.PushTransform(Matrix.CreateTranslation(-r.X,-r.Y) * Matrix.CreateScale(scale,scale))
-            Array.iter (Draw.item lookup ctx) items
+            for _,leaf in Scene.paintOrder items do Draw.item lookup ctx leaf
             bmp
         with _ ->
             bmp.Dispose()

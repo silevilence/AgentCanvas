@@ -539,7 +539,9 @@ let T38_tool_defaults_aspect_duplicate_order_and_precise_dimensions () = ui (fun
     screenshot w "38-compact.png"
     click w "organize"
     click (child w) "back"
-    Assert.Equal(duplicate,w.Document.Items[0])
+    let behind = w.Document.Items[0]
+    Assert.Equal({duplicate with Layer=behind.Layer},behind)
+    Assert.True(behind.Layer<w.Document.Items[1].Layer)
     click w "organize"
     let form = child w
     let set key value =
@@ -552,7 +554,7 @@ let T38_tool_defaults_aspect_duplicate_order_and_precise_dimensions () = ui (fun
     set "width" "0"
     click form "applySize"
     Assert.True(form.IsVisible)
-    Assert.Equal(duplicate,w.Document.Items[0])
+    Assert.Equal(behind,w.Document.Items[0])
     set "width" "182"
     click form "applySize"
     let sized = w.Document.Items[0]
@@ -566,7 +568,8 @@ let T38_tool_defaults_aspect_duplicate_order_and_precise_dimensions () = ui (fun
     Assert.True(scaled.W>sized.W)
     click w "organize"
     click (child w) "front"
-    Assert.Equal(scaled,w.Document.Items[1])
+    Assert.Equal({scaled with Layer=w.Document.Items[1].Layer},w.Document.Items[1])
+    Assert.True(w.Document.Items[1].Layer>w.Document.Items[0].Layer)
     press w Key.Z RawInputModifiers.Control
     Assert.Equal(scaled,w.Document.Items[0])
     w.Close())

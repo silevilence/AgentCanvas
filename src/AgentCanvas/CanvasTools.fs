@@ -20,6 +20,7 @@ module ToolResult =
         let value = JsonObject()
         value["id"] <- JsonValue.Create o.Id
         value["kind"] <- JsonValue.Create o.Kind
+        value["layer"] <- JsonValue.Create o.Layer
         value["x"] <- JsonValue.Create (s.X o.X)
         value["y"] <- JsonValue.Create (s.Y o.Y)
         value["width"] <- JsonValue.Create (o.W/s.K)

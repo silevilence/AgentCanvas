@@ -113,7 +113,10 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         let updated = old |> Array.map (fun o -> if selected o then f o else o)
         if old<>updated && not(isReadOnly()) then commit updated
     let hits (p:Point) cycle =
-        let candidates = (getDoc()).Items |> Array.rev |> Array.filter (fun o -> not o.Locked && Scene.hit zoom p o)
+        let candidates =
+            (getDoc()).Items |> Scene.paintOrder |> Array.rev
+            |> Array.choose (fun (owner,leaf) -> if not owner.Locked && Scene.hit zoom p leaf then Some owner else None)
+            |> Array.distinctBy _.Id
         match Array.tryFindIndex selected candidates with
         | Some i when cycle -> Some candidates[(i+1)%candidates.Length]
         | _ -> Array.tryHead candidates
@@ -243,7 +246,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             if split then
                 match picked with
                 | [|g|] when g.Kind="group" ->
-                    commit (items |> Array.collect (fun o -> if selected o then o.Children else [|o|]))
+                    commit (items |> Array.collect (fun o -> if selected o then o.Children else [|o|]) |> Array.sortBy _.Layer)
                     select (g.Children |> Array.map (fun o -> o.Id) |> Set.ofArray)
                 | _ -> ()
             elif picked.Length>=2 && Array.forall (fun o -> not o.Background && Scene.depth o<16) picked then
@@ -278,7 +281,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
                 | Some(Arrange.Position rect) -> change (Scene.resize rect)
                 | Some direction ->
                     let before = (getDoc()).Items
-                    let after = Arrange.reorder (direction=Arrange.Front) selected before
+                    let after = Scene.reorder (direction=Arrange.Front) selected before
                     if before<>after then commit after
                 | None -> ()
                 editing <- false
@@ -442,7 +445,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
                 ctx.DrawEllipse(dot,null,Point(x,y),0.9,0.9)
         use _view = ctx.PushTransform(Matrix.CreateScale(zoom,zoom) * Matrix.CreateTranslation(pan))
         let border = Pen(purple,1.5/zoom)
-        for o in (getDoc()).Items do Draw.item lookup ctx (preview o)
+        for _,leaf in (getDoc()).Items |> Array.map preview |> Scene.paintOrder do Draw.item lookup ctx leaf
         let guide = Pen(Draw.brush "#E34F95",1./zoom,DashStyle([|4.;3.|],0.))
         let low,high = world (Point()),world (Point(size.Width,size.Height))
         fst guides |> Option.iter (fun x -> ctx.DrawLine(guide,Point(x,low.Y),Point(x,high.Y)))

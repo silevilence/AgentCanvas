@@ -13,6 +13,7 @@ type Cell = { Value:string; Fill:string; Emphasis:bool }
 type Item =
     { Id: string
       Kind: string
+      Layer: int
       X: float
       Y: float
       W: float
@@ -52,7 +53,7 @@ module Scene =
     let id () = Guid.NewGuid().ToString("N")
     let empty title = { Id = id(); Title = title; Version = 1; Items = [||] }
     let rectangle x y =
-        { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.; Angle=0.
+        { Id = id(); Kind = "rect"; Layer = 0; X = x; Y = y; W = 128.; H = 80.; Angle=0.
           Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||]; Children=[||]
           Rows=0; Columns=0; Labels=false; Cells=[||]; Handwritten=false
           Asset=""; SourceW=0; SourceH=0; Locked=false; Background=false }
@@ -65,12 +66,14 @@ module Scene =
     let rec move dx dy (o:Item) =
         { o with X=o.X+dx; Y=o.Y+dy; Children=Array.map (move dx dy) o.Children }
 
-    let rec clone (o:Item) =
-        {o with Id=id(); Children=Array.map clone o.Children}
+    let rec private rekey (o:Item) =
+        {o with Id=id(); Children=Array.map rekey o.Children}
+
+    let clone o = {rekey o with Layer=0}
 
     let duplicate (doc:Document) =
         let title = doc.Title.Substring(0,min 74 doc.Title.Length) + " · 副本"
-        {empty title with Items=Array.map clone doc.Items}
+        {empty title with Items=Array.map rekey doc.Items}
 
     let rec depth (o:Item) =
         if o.Children.Length=0 then 1 else 1 + (o.Children |> Array.map depth |> Array.max)
@@ -78,7 +81,57 @@ module Scene =
     let group (items:Item array) =
         let r = items |> Array.map visualBounds |> Array.reduce (fun a b -> a.Union b)
         { rectangle r.X r.Y with
-            Kind="group"; W=max 1. r.Width; H=max 1. r.Height; Weight=0.; Children=items }
+            Kind="group"; Layer=(items |> Array.maxBy _.Layer).Layer; W=max 1. r.Width; H=max 1. r.Height; Weight=0.; Children=items }
+
+    // A group owns selection and transforms. Its members keep their own
+    // paint positions, even if other objects sit between them.
+    let paintOrder (items:Item array) =
+        let leaves = ResizeArray<Item*Item>(items.Length)
+        let mutable ordered = true
+        let mutable previous = Int32.MinValue
+        let rec collect root (o:Item) =
+            if o.Children.Length=0 then
+                if o.Layer<previous then ordered <- false
+                previous <- o.Layer
+                leaves.Add(root,o)
+            else
+                for child in o.Children do collect root child
+        for root in items do collect root root
+        let result = leaves.ToArray()
+        if ordered then result else Array.sortBy (fun (_,leaf) -> leaf.Layer) result
+
+    let private numberLayers start rank (items:Item array) =
+        let order =
+            paintOrder items
+            |> Array.sortBy (fun (owner,_) -> rank owner)
+            |> Array.mapi (fun i (_,leaf) -> leaf.Id,start+i)
+            |> dict
+        let rec update (o:Item) =
+            if o.Children.Length=0 then {o with Layer=order[o.Id]}
+            else
+                let children = o.Children |> Array.map update
+                {o with Children=children;Layer=(children |> Array.maxBy _.Layer).Layer}
+        items |> Array.map update |> Array.sortBy _.Layer
+
+    let stack (items:Item array) =
+        if not (Array.exists (fun o -> o.Layer=0) items) then items
+        else
+            let mutable last = items |> Array.fold (fun acc o -> max acc o.Layer) 0
+            items |> Array.map (fun o ->
+                if o.Layer<>0 then o
+                elif o.Background then {o with Layer= -1}
+                else
+                    let result =
+                        if o.Children.Length=0 then {o with Layer=last+1}
+                        else (numberLayers (last+1) (fun _ -> 0) [|o|])[0]
+                    last <- result.Layer
+                    result)
+
+    let reorder front selected items =
+        let priority (o:Item) =
+            if o.Background then 0
+            elif selected o=front then 2 else 1
+        numberLayers 1 priority items
 
     let rec leaves f (o:Item) =
         if o.Children.Length=0 then f o else {o with Children=Array.map (leaves f) o.Children}

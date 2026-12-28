@@ -179,7 +179,7 @@ module Commands =
         items |> Array.iteri (fun i fields ->
             try layout.Add fields
             with CanvasError msg -> fail $"第 {i+1} 个对象无效。{msg}")
-        { Scene.empty title with Items=layout.Items.ToArray() }
+        { Scene.empty title with Items=Scene.stack (layout.Items.ToArray()) }
 
     let updateItem s (fields:JsonObject) (o:Item) =
         if o.Kind="grid" then readGrid s fields (Some o)
@@ -213,4 +213,4 @@ module Commands =
                 | _ -> fail "操作 op 应为 add、update、set_cell 或 delete。"
             with CanvasError msg -> fail $"第 {i+1} 项变更失败。{msg}")
         if result.Count>2000 then fail "画布对象过多。"
-        { doc with Items=result.ToArray(); Version=doc.Version+1 }
+        { doc with Items=Scene.stack (result.ToArray()); Version=doc.Version+1 }

@@ -13,6 +13,9 @@ module Storage =
 
     let encode value = JsonSerializer.Serialize value
     let decode<'T> (value:obj) = JsonSerializer.Deserialize<'T>(value :?> string)
+    let readDocument value =
+        let doc = decode<Document> value
+        {doc with Items=Scene.stack doc.Items}
 
 type Recent = { Key:string; Name:string }
 
@@ -119,7 +122,7 @@ type Store(root:string) =
 
     member _.Load(id:string) =
         use cmd = command "SELECT document FROM canvases WHERE id=$id" ["$id",id]
-        Storage.decode<Document> (cmd.ExecuteScalar())
+        Storage.readDocument (cmd.ExecuteScalar())
 
     member _.Save(doc:Document) =
         execute """
@@ -158,7 +161,7 @@ type Store(root:string) =
             """
             use cmd = command sql ["$token",token]
             use row = cmd.ExecuteReader()
-            if row.Read() then Some(Storage.decode<Document> (row.GetString 1),row.GetBoolean 0)
+            if row.Read() then Some(Storage.readDocument (row.GetString 1),row.GetBoolean 0)
             else None
 
     member _.Grants(id:string) =

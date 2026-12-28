@@ -248,3 +248,34 @@ let T19_4k_crossed_strokes_labels_and_clipboard () = ui (fun () ->
     Assert.Equal<byte array>(raw,Rendering.png normal)
     Assert.True(items[5].FontSize*0.22>=11. && items[3].W*0.22>=21.,"4K fit should keep labels and badges legible")
     w.Close())
+
+[<Fact>]
+let T15_grouping_non_adjacent_objects_keeps_occlusion () = ui (fun () ->
+    let root = newStore()
+    let w = show root
+    for x,color in [212.,"color5";268.,"color3";404.,"color2"] do
+        drag w (find "tile_rect" w |> center w) (at w x 267.)
+        click w color
+        click w "fill"
+        click w "fill"
+    let before = w.Document.Items
+    let png = Rendering.png (copyImage w)
+    let a = at w 179. 265.
+    let c = at w 404. 265.
+    drag w a a
+    modified w RawInputModifiers.Shift c c
+    click w "group"
+    Assert.Equal(2,w.Document.Items.Length)
+    Assert.Equal<byte array>(png,Rendering.png (copyImage w))
+    w.Close()
+    let r = show root
+    let p = position r
+    let overlap = p 234. 264.
+    drag r overlap overlap
+    Assert.Equal<string list>([before[1].Id],selection r)
+    let right = p 404. 265.
+    drag r right right
+    click r "ungroup"
+    Assert.Equal<string array>((before |> Array.map _.Id),(r.Document.Items |> Array.map _.Id))
+    Assert.Equal<byte array>(png,Rendering.png (copyImage r))
+    r.Close())

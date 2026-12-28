@@ -9,11 +9,6 @@ open Avalonia.Media
 module Arrange =
     type Action = Front | Back | Position of Rect
 
-    let reorder front (selected:Item -> bool) (items:Item array) =
-        let background,objects = items |> Array.partition _.Background
-        let moved,rest = objects |> Array.partition selected
-        if front then Array.concat [background;rest;moved] else Array.concat [background;moved;rest]
-
     let show owner (selection:Item array) finish =
         let d = Dialogs.window "图层与位置"
         let mutable result = None

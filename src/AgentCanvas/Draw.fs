@@ -73,7 +73,7 @@ module Draw =
             use number = layout o.Text font o.Stroke (o.W*1.05)
             number.Draw(ctx,Point(r.Center.X-number.Width/2.,r.Center.Y-number.Height/2.))
         | "image" -> ctx.DrawImage(lookup o.Asset,r)
-        | "group" -> Array.iter (item lookup ctx) o.Children
+        | "group" -> for _,leaf in Scene.paintOrder o.Children do item lookup ctx leaf
         | "pen" -> stroke ctx pen (Scene.vertices o)
         | "line" | "arrow" | "both" ->
             for points in Scene.trails o do

@@ -338,7 +338,7 @@ type MainWindow(root:string) as this =
             let title,items =
                 if cmd=LoginDemo then "登录流程设计",Examples.login()
                 else "填格子 · 推理示例",Examples.puzzle()
-            doc <- {Scene.empty title with Items=items}
+            doc <- {Scene.empty title with Items=Scene.stack items}
             readOnly <- false
             this.Retry()
             board.Reset()
@@ -365,7 +365,7 @@ type MainWindow(root:string) as this =
     member _.ZoomAt(z,p) = board.ZoomAt(z,p)
     member _.OnScreen p = board.OnScreen p
     member private _.Apply items =
-        doc <- { doc with Version=doc.Version+1; Items=items }
+        doc <- { doc with Version=doc.Version+1; Items=Scene.stack items }
         board.InvalidateVisual()
         this.Retry()
 
