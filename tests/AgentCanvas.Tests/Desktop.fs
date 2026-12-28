@@ -446,10 +446,15 @@ let T14_edges_center_snap_bypass () = ui (fun () ->
     let w = show (newStore())
     for z in [0.5;1.4] do
         w.NewDocument "对齐"
+        // The welcome panel changes the toolbar's visual position. Lay it out
+        // before translating the next pointer press from button to window.
+        pump()
         let p x y = at w x y
         for x,y,width in [230.,156.,180.;560.,280.,82.;630.,390.,120.] do
             click w "tool_rect"
+            Assert.Equal("rect",(find "Board" w :?> Board).Tool)
             drag w (p x y) (p (x+width) (y+55.))
+        Assert.Equal<float array>([|230.;560.;630.|],w.Document.Items |> Array.map _.X)
         w.ZoomAt(z,Point(450.,300.))
         let loc x y = (find "Board" w).TranslatePoint(w.OnScreen(Point(x,y)),w).Value
         let move index x offset mods =
