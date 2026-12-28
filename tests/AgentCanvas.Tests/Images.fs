@@ -182,3 +182,69 @@ let T18_callouts_stay_independent () = ui (fun () ->
     w.MouseUp(p 389. 233.,MouseButton.Left)
     Assert.Equal(after,w.Document)
     w.Close())
+
+[<Fact>]
+let T19_4k_crossed_strokes_labels_and_clipboard () = ui (fun () ->
+    let w = show (newStore())
+    use baseImage = synthetic 3840 2160 "#EFF4FB"
+    evidence "19-original.png" (Rendering.png baseImage)
+    let watch = Diagnostics.Stopwatch.StartNew()
+    paste w baseImage
+    let pasted = watch.ElapsedMilliseconds
+    let background = Assert.Single w.Document.Items
+    Assert.True(background.Background && background.Locked)
+    w.ZoomAt(0.22,Point(520.,360.))
+    let p = position w
+    click w "tool_rect"
+    drag w (p 788. 990.) (p 1130. 1170.)
+    let rect = w.Document.Items[1]
+    Assert.Equal(788.,rect.X,2)
+    Assert.Equal(342.,rect.W,2)
+    click w "tool_arrow"
+    drag w (p 1400. 734.) (p 1110. 980.)
+    click w "tool_num"
+    for x in [662.;2304.] do drag w (p x 1080.) (p x 1080.)
+    press w Key.V RawInputModifiers.None
+    putText w (p 1350. 562.) "先确认，再保存"
+    click w "tool_high"
+    drag w (p 1360. 583.) (p 1810. 655.)
+    click w "tool_pen"
+    drag w (p 2382. 938.) (p 2840. 1219.)
+    drag w (p 2382. 1219.) (p 2840. 938.)
+    press w Key.V RawInputModifiers.None
+    let items = w.Document.Items
+    let one,two = items[7],items[8]
+    Assert.Equal("pen",one.Kind)
+    Assert.Equal("pen",two.Kind)
+    let a = p 2382. 938.
+    let b = p 2382. 1219.
+    watch.Restart()
+    drag w a a
+    press w Key.Delete RawInputModifiers.None
+    let removed = watch.ElapsedMilliseconds
+    Assert.DoesNotContain(one,w.Document.Items)
+    Assert.Contains(two,w.Document.Items)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal<Item array>(items,w.Document.Items)
+    for pt,target in [a,one;b,two] do
+        drag w pt pt
+        Assert.Equal<string list>([target.Id],selection w)
+    Assert.Equal(background,w.Document.Items[0])
+    Assert.Equal("1",items[3].Text)
+    Assert.Equal("2",items[4].Text)
+    Assert.Equal("先确认，再保存",items[5].Text)
+    screenshot w "19-workspace.png"
+    watch.Restart()
+    let copy = copyImage w
+    let copied = watch.ElapsedMilliseconds
+    Assert.Equal(PixelSize(3840,2160),copy.PixelSize)
+    markers baseImage copy
+    let raw = Rendering.png copy
+    evidence "19-annotated.png" raw
+    let timing = $"paste_ms={pasted} delete_ms={removed} preview_copy_readback_ms={copied}"
+    evidence "19-timing.txt" (Text.Encoding.UTF8.GetBytes timing)
+    w.Fit()
+    let normal = copyImage w
+    Assert.Equal<byte array>(raw,Rendering.png normal)
+    Assert.True(items[5].FontSize*0.22>=11. && items[3].W*0.22>=21.,"4K fit should keep labels and badges legible")
+    w.Close())

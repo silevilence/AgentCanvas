@@ -11,7 +11,7 @@ type private Gesture =
     | Inking of ResizeArray<Point>
     | Moving of Point
     | Marquee of Point * Set<string>
-    | Sizing of Item * int
+    | Sizing of Item * int * Point
     | Pan of Point * Vector
 
 type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> unit, isReadOnly:unit -> bool) as this =
@@ -23,7 +23,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let mutable tool = "select"
     let mutable proportional = false
     let mutable brushStyle = Scene.shape "rect"
-    let mutable styles = Map.empty<string*bool,Item>
+    let mutable styles = Map.empty<string*int,Item>
     let mutable gesture = None
     let mutable editing = false
     let mutable activeCell = "",1,1
@@ -46,12 +46,25 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let bg = Draw.brush "#FAFAFD"
     let purple = Draw.brush "#6746E9"
     let visible (p:Point) = Rect(this.Bounds.Size).Contains(this.OnScreen p)
-    let hasBase () = (getDoc()).Items |> Array.exists (fun a -> a.Background)
+    // Keep annotations readable at fit-to-screen scale. Explicit agent
+    // coordinates, imported templates and existing objects are never rescaled.
+    let baseScale () =
+        match (getDoc()).Items |> Array.tryFind _.Background with
+        | None -> 0
+        | Some b ->
+            let fit = min (1./zoom) (max (b.W/1280.) (b.H/720.))
+            int (System.Math.Round fit) |> max 1 |> min 4
     let prepare (o:Item) =
-        if List.contains o.Kind ["rect";"circle";"diamond"] && hasBase() then
-            {o with Fill="#00000000"; Stroke="#EF525E"; Weight=3.}
-        elif o.Kind="pen" then {o with Weight=3.;Stroke="#6345EC"}
-        else o
+        let scale = baseScale()
+        let o =
+            if scale>0 && List.contains o.Kind ["rect";"circle";"diamond"] then
+                {o with Fill="#00000000"; Stroke="#EF525E"; Weight=3.}
+            elif o.Kind="pen" then {o with Weight=3.;Stroke="#6345EC"}
+            else o
+        if scale<=1 then o
+        else
+            let k = float scale
+            Scene.resize (Rect(o.X,o.Y,o.W*k,o.H*k)) {o with Weight=o.Weight*k}
     let selected (o:Item) = selection.Contains o.Id
     let translate (start:Point) (mods:KeyModifiers) =
         let d = Vector(cursor.X-start.X,cursor.Y-start.Y)
@@ -66,7 +79,8 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let preview (o:Item) =
         match gesture with
         | Some(Moving _) when selected o -> Scene.move delta.X delta.Y o
-        | Some(Sizing(t,i)) when t.Id=o.Id -> Scene.adjust proportional i cursor o
+        | Some(Sizing(t,i,start)) when t.Id=o.Id && Scene.distance start cursor * zoom>=1. ->
+            Scene.adjust proportional i cursor o
         | _ -> o
     let drawn (p:Point) (o:Item) =
         if Scene.distance p cursor * zoom < 4. then Scene.centered p o
@@ -119,7 +133,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         | [|o|] ->
             Scene.handles o
             |> Array.tryFindIndex (fun q -> Scene.distance p q * zoom <= 7.)
-            |> Option.map (fun i -> Sizing(o,i))
+            |> Option.map (fun i -> Sizing(o,i,p))
         | _ -> None
 
     member _.Lookup = lookup
@@ -129,7 +143,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         stop()
         tool <- if isReadOnly() && value<>"hand" then "select" else value
         if this.DrawingTool then
-            brushStyle <- Map.tryFind (tool,hasBase()) styles |> Option.defaultWith (fun () -> prepare (Scene.shape tool))
+            brushStyle <- Map.tryFind (tool,baseScale()) styles |> Option.defaultWith (fun () -> prepare (Scene.shape tool))
         this.Cursor <- if tool="hand" then hand.Value elif tool="select" then Cursor.Default else cross.Value
         this.Focus() |> ignore
         select Set.empty
@@ -140,7 +154,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     member _.Style fn =
         if this.DrawingTool && selection.IsEmpty then
             brushStyle <- fn brushStyle
-            styles <- Map.add (tool,hasBase()) brushStyle styles
+            styles <- Map.add (tool,baseScale()) brushStyle styles
             refresh()
         else change (Scene.leaves fn)
         this.Focus() |> ignore
@@ -171,11 +185,11 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         this.InvalidateVisual()
         refresh()
 
-    member _.BeginPlace(o:Item,e:PointerPressedEventArgs) =
+    member _.BeginPlace(o:Item,primitive,e:PointerPressedEventArgs) =
         if not (isReadOnly()) && (e.GetCurrentPoint this).Properties.IsLeftButtonPressed then
             this.Focus() |> ignore
             cursor <- world (e.GetPosition this)
-            gesture <- Some(Placing(cursor,prepare o))
+            gesture <- Some(Placing(cursor,if primitive then prepare o else o))
             e.Pointer.Capture this
             e.Handled <- true
 
@@ -287,7 +301,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
                 gesture <- Some(Drawing(p,o))
             else
                 let toggle = e.KeyModifiers.HasFlag KeyModifiers.Shift
-                match handle p with
+                match (if e.KeyModifiers.HasFlag KeyModifiers.Alt then None else handle p) with
                 | Some g when not(isReadOnly()) -> gesture <- Some g
                 | _ ->
                     match hits p (e.KeyModifiers.HasFlag KeyModifiers.Alt) with
@@ -342,6 +356,9 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         | Some(Moving p) ->
             translate p e.KeyModifiers
             change preview
+        | Some(Sizing(_,_,start)) when Scene.distance start cursor * zoom<1. ->
+            // Clicking a corner may be an attempt to pick a crossing stroke.
+            hits start false |> Option.iter (fun item -> select (Set.singleton item.Id))
         | Some(Sizing _) -> change preview
         | _ -> ()
         stop()

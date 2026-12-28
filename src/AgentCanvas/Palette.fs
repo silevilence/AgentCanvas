@@ -44,7 +44,7 @@ module Palette =
             Border.margin (Thickness(0.,0.,5.,7.))
             Border.background "#F6F7FA"
             Border.cornerRadius 8.
-            Border.onPointerPressed ((fun e -> board.BeginPlace(factory(),e)),SubPatchOptions.Always)
+            Border.onPointerPressed ((fun e -> board.BeginPlace(factory(),compact,e)),SubPatchOptions.Always)
             Border.child (StackPanel.create [
                 StackPanel.horizontalAlignment HorizontalAlignment.Center
                 StackPanel.verticalAlignment VerticalAlignment.Center
