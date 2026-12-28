@@ -279,3 +279,89 @@ let T15_grouping_non_adjacent_objects_keeps_occlusion () = ui (fun () ->
     Assert.Equal<string array>((before |> Array.map _.Id),(r.Document.Items |> Array.map _.Id))
     Assert.Equal<byte array>(png,Rendering.png (copyImage r))
     r.Close())
+
+[<Fact>]
+let T16_paste_choices_keep_current_marks_and_old_drawing () = ui (fun () ->
+    let w = show (newStore())
+    let tile = find "tile_rect" w |> center w
+    drag w tile (at w 302. 217.)
+    let mark = Assert.Single w.Document.Items
+    let original = w.Document
+    use a = synthetic 720 480 "#E2E6F7"
+    use b = synthetic 880 540 "#DDF4EC"
+    paste w a
+    click (child w) "cancelPaste"
+    Assert.Equal(original,w.Document)
+    paste w a
+    click (child w) "pasteBackground"
+    let annotated = w.Document
+    Assert.Equal(mark,annotated.Items[1])
+    Assert.True(annotated.Items[0].Locked)
+    paste w b
+    screenshot (child w) "16-choices.png"
+    click (child w) "pasteBackground"
+    let replacement = w.Document
+    Assert.Equal(2,replacement.Items.Length)
+    Assert.Equal(mark,replacement.Items[1])
+    Assert.True(replacement.Items[0].Locked)
+    Assert.Equal(880.,replacement.Items[0].W)
+    Assert.NotEqual<string>(annotated.Items[0].Asset,replacement.Items[0].Asset)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal<Item array>(annotated.Items,w.Document.Items)
+    let before = w.Document
+    paste w b
+    click (child w) "pasteNew"
+    Assert.NotEqual<string>(original.Id,w.Document.Id)
+    let bg = Assert.Single w.Document.Items
+    Assert.True(bg.Background && bg.Locked)
+    Assert.Equal(880.,bg.W)
+    w.OpenDocument original.Id
+    Assert.Equal(before,w.Document)
+    w.Close())
+
+[<Fact>]
+let T16_paste_id_opens_frozen_or_live_without_changing_bad_input () = ui (fun () ->
+    let w = show (newStore())
+    drag w (find "tile_rect" w |> center w) (at w 275. 234.)
+    let doc = w.Document
+    let ro,rw = w.Share(),w.ShareEditable()
+    w.Rename "修改后的画布"
+    let live = w.Document
+    w.NewDocument "其它画布"
+    let pasteId value =
+        w.Clipboard.SetTextAsync(value).GetAwaiter().GetResult()
+        press w Key.V RawInputModifiers.Control
+    pasteId ("  "+ro+"  ")
+    Assert.True(w.IsReadOnly)
+    Assert.Equal(doc,w.Document)
+    pasteId "AC-RO-BAD"
+    Assert.Contains("无效",(find "notice" w :?> TextBlock).Text)
+    Assert.Equal(doc,w.Document)
+    pasteId rw
+    Assert.False(w.IsReadOnly)
+    Assert.Equal(live,w.Document)
+    w.Close())
+
+[<Fact>]
+let T16_moveable_paste_and_delayed_selection () = ui (fun () ->
+    let w = show (newStore())
+    use image = synthetic 720 480 "#DDF4EC"
+    use stream = new IO.MemoryStream(Rendering.png image)
+    use decoded = AgentCanvas.Images.decodeFile stream
+    Assert.Equal(image.PixelSize,decoded.PixelSize)
+    use bad = new IO.MemoryStream([|0uy;1uy;2uy|])
+    Assert.Throws<CanvasError>(fun () -> AgentCanvas.Images.decodeFile bad |> ignore) |> ignore
+    paste w image
+    let doc = w.Document
+    paste w image
+    click (child w) "pasteMovable"
+    let item = w.Document.Items[1]
+    Assert.False(item.Locked || item.Background)
+    Assert.Equal(doc.Items[0],w.Document.Items[0])
+    paste w image
+    w.Rename "画布已变"
+    let before = w.Document
+    click (child w) "pasteBackground"
+    Assert.Equal(before,w.Document)
+    Assert.Contains("画布已变化",(find "notice" w :?> TextBlock).Text)
+    w.Close())

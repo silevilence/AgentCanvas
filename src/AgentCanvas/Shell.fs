@@ -166,7 +166,7 @@ type MainWindow(root:string) as this =
             if e.KeyModifiers.HasFlag KeyModifiers.Control && e.Key=Key.C then
                 this.Dispatch CopyImage
                 e.Handled <- true
-            if e.KeyModifiers.HasFlag KeyModifiers.Control && e.Key=Key.V then
+            if e.KeyModifiers.HasFlag KeyModifiers.Control && e.Key=Key.V && not (e.Source :? TextBox) then
                 this.Paste(false,false)
                 e.Handled <- true
             if e.KeyModifiers.HasFlag KeyModifiers.Control && (e.Key=Key.Z || e.Key=Key.Y) then
@@ -273,24 +273,42 @@ type MainWindow(root:string) as this =
         noticeTimer.Start()
 
     member private _.Paste(file,replace) =
-        if not (readOnly || board.Busy) then
-            let sourceId = doc.Id
+        if not board.Busy then
+            let source = doc
+            let ensureCurrent () =
+                if not this.IsVisible || not (obj.ReferenceEquals(doc,source)) || board.Busy then
+                    raise(CanvasError "画布已变化，请重新粘贴。")
+                if unsaved then raise(CanvasError "请先重试保存，再粘贴。")
             task {
                 try
                     let! value = if file then Images.fromFile this else Images.fromClipboard this
                     match value with
-                    | Some image when this.IsVisible && doc.Id=sourceId && not readOnly ->
+                    | Some (Images.CanvasId token) ->
+                        ensureCurrent()
+                        if replace then this.Notify "更换底图需要一张图片。"
+                        elif not (this.OpenId token) then this.Notify "ID 无效或已撤销。"
+                    | Some (Images.Picture image) ->
                         try
-                            let items = Images.insert store doc replace image
-                            this.Commit items
-                            board.Reset()
-                            board.Fit()
+                            ensureCurrent()
+                            if readOnly then raise(CanvasError "只读快照无法粘贴图片，请先编辑副本。")
+                            let! target = Images.destination this doc replace image
+                            match target with
+                            | Some mode ->
+                                ensureCurrent()
+                                let items = Images.insert store doc mode image
+                                if mode=Images.NewDrawing then
+                                    doc <- {Scene.empty "截图批注" with Items=Scene.stack items}
+                                    this.Retry()
+                                else this.Commit items
+                                board.Reset()
+                                board.Fit()
+                            | None -> ()
                         finally
                             if file then image.Dispose()
-                    | _ -> ()
+                    | None -> ()
                 with
                 | CanvasError msg -> this.Notify msg
-                | _ -> this.Notify "无法读取图片，请检查文件、剪贴板或本机存储后重试。"
+                | _ -> this.Notify "读取失败，请检查文件、剪贴板或本机存储后重试。"
             } |> ignore
 
     member _.ImportFile path =

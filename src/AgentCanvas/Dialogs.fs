@@ -124,7 +124,7 @@ module Dialogs =
             text "Ctrl + G  组合      Ctrl + Shift + G  拆分      Delete  删除"
             text "Ctrl + D  复制一份      Ctrl + Z  撤销      Ctrl + Y  重做"
             section "给 Agent 看图"
-            text "Ctrl + V 粘贴截图，Ctrl + C 预览并复制图片。点击画布名可通过 ID 打开。只读 ID 固定当前快照，可编辑 ID 会跟随原图。"
+            text "Ctrl + V 粘贴截图或画布 ID，Ctrl + C 预览并复制图片。点击画布名可通过 ID 打开。只读 ID 固定当前快照，可编辑 ID 会跟随原图。"
             text "普通色块遮盖仍可能保留底图，请先在其他工具中处理敏感信息。"
             close
         ]
