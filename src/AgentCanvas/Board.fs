@@ -9,7 +9,7 @@ type private Gesture =
     | Placing of Item
     | Moving of Point * Item
 
-type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> unit) as this =
+type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> unit, isReadOnly:unit -> bool) as this =
     inherit Control(Name="Board", Focusable=true, ClipToBounds=true)
 
     let mutable selection : string option = None
@@ -39,16 +39,16 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     member _.BeginPlace(o:Item,e:PointerPressedEventArgs) =
         this.Focus() |> ignore
         cursor <- e.GetPosition this
-        gesture <- Some(Placing o)
+        if not (isReadOnly()) then gesture <- Some(Placing o)
         e.Pointer.Capture this
         e.Handled <- true
 
     member _.Delete() =
         match selection with
-        | Some id ->
+        | Some id when not (isReadOnly()) ->
             commit ((getDoc()).Items |> Array.filter (fun o -> o.Id<>id))
             select None
-        | None -> ()
+        | _ -> ()
 
     override _.OnPointerPressed e =
         if e.GetCurrentPoint(this).Properties.IsLeftButtonPressed then
@@ -57,7 +57,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
             match (getDoc()).Items |> Array.tryFindBack (fun o -> (Scene.bounds o).Contains p) with
             | Some o ->
                 select (Some o.Id)
-                gesture <- Some(Moving(p,o))
+                if not (isReadOnly()) then gesture <- Some(Moving(p,o))
                 e.Pointer.Capture this
             | None -> select None
             e.Handled <- true

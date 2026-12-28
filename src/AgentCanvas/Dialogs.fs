@@ -3,6 +3,7 @@ namespace AgentCanvas
 open Avalonia
 open Avalonia.Controls
 open Avalonia.Input
+open Avalonia.Input.Platform
 open Avalonia.Layout
 open Avalonia.Media
 
@@ -57,3 +58,24 @@ module Dialogs =
                 b.HorizontalAlignment <- HorizontalAlignment.Stretch
                 b :> Control)
         show owner dialog options
+
+    let message owner title value =
+        let dialog = window title
+        show owner dialog [text value; button "确定" dialog.Close]
+
+    let copyText (owner:Window) name value =
+        let dialog = window name
+        let input = TextBox(Text=value, IsReadOnly=true)
+        let status = text "正在复制…"
+        let copy () =
+            task {
+                try
+                    do! owner.Clipboard.SetTextAsync value
+                    status.Text <- "已复制到剪贴板"
+                with _ ->
+                    status.Text <- "剪贴板不可用，请手动复制"
+                    input.Focus() |> ignore
+                    input.SelectAll()
+            } |> ignore
+        show owner dialog [status; input; row [button "再次复制" copy; button "完成" dialog.Close]]
+        copy()

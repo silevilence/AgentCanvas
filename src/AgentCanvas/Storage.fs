@@ -2,6 +2,7 @@ namespace AgentCanvas
 
 open System
 open System.IO
+open System.Security.Cryptography
 open System.Text.Json
 open Microsoft.Data.Sqlite
 
@@ -13,6 +14,11 @@ module Storage =
     let decode<'T> (value:obj) = JsonSerializer.Deserialize<'T>(value :?> string)
 
 type Recent = { Key:string; Name:string }
+
+type Access = { Token:string; Version:int }
+
+module Secrets =
+    let token () = RandomNumberGenerator.GetHexString(48)
 
 /// SQLite mutations are serialized by the editor's UI dispatcher.
 type Store(root:string) =
@@ -39,6 +45,10 @@ type Store(root:string) =
     do
         execute """
           PRAGMA journal_mode=WAL;
+          CREATE TABLE IF NOT EXISTS grants(
+            token TEXT PRIMARY KEY, canvas TEXT NOT NULL REFERENCES canvases(id),
+            version INTEGER NOT NULL, snapshot TEXT NOT NULL
+          );
           CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS canvases(
             id TEXT PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL,
@@ -70,6 +80,27 @@ type Store(root:string) =
             ON CONFLICT(id) DO UPDATE SET name=$title, version=$v, updated=$time, document=$data
         """ ["$id",doc.Id; "$title",doc.Title; "$v",doc.Version
              "$time",DateTime.UtcNow.Ticks; "$data",Storage.encode doc]
+
+    member _.Share(doc:Document) =
+        let token = "AC-RO-" + Secrets.token()
+        execute """INSERT INTO grants(token,canvas,version,snapshot)
+                   VALUES($token,$id,$v,$doc)"""
+            ["$token",token; "$id",doc.Id; "$v",doc.Version; "$doc",Storage.encode doc]
+        token
+
+    member _.Resolve(token:string) =
+        use cmd = command "SELECT snapshot FROM grants WHERE token=$token" ["$token",token]
+        match cmd.ExecuteScalar() with
+        | null -> None
+        | value -> Some(Storage.decode<Document> value)
+
+    member _.Grants(id:string) =
+        use cmd = command "SELECT token,version FROM grants WHERE canvas=$id ORDER BY rowid DESC" ["$id",id]
+        use rows = cmd.ExecuteReader()
+        [| while rows.Read() do yield {Token=rows.GetString 0; Version=rows.GetInt32 1} |]
+
+    member _.Revoke(id:string,token:string) =
+        execute "DELETE FROM grants WHERE token=$token AND canvas=$id" ["$token",token;"$id",id]
 
     interface IDisposable with
         member _.Dispose() = db.Dispose()

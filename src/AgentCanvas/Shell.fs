@@ -12,7 +12,7 @@ open Avalonia.FuncUI.DSL
 open Avalonia.FuncUI.Hosts
 open Avalonia.FuncUI.Types
 
-type Command = Documents | New | Retry | Pair
+type Command = Documents | New | Retry | Pair | Share
 
 module Shell =
     let heading (text:string) (size:float) =
@@ -31,7 +31,7 @@ module Shell =
             Button.onClick (fun _ -> invoke())
         ]
 
-    let view (doc:Document) (board:Board) unsaved (mcp:string) dispatch : IView =
+    let view (doc:Document) (board:Board) unsaved (mcp:string) readOnly dispatch : IView =
         DockPanel.create [
             DockPanel.background "White"
             DockPanel.children [
@@ -49,6 +49,8 @@ module Shell =
                             action "documents" (doc.Title + "  ⌄") (fun () -> dispatch Documents)
                             action "new" "＋" (fun () -> dispatch New)
                             action "mcp" mcp (fun () -> dispatch Pair)
+                            if readOnly then heading "只读快照" 14.
+                            else action "share" "复制 ID" (fun () -> dispatch Share)
                             if unsaved then action "retry" "未保存 · 重试" (fun () -> dispatch Retry)
                         ]
                     ])
@@ -91,7 +93,8 @@ type MainWindow(root:string) as this =
             let d = Scene.empty "未命名画布"
             store.Save d
             d
-    let board = Board((fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()))
+    let mutable readOnly = false
+    let board = Board((fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()),(fun () -> readOnly))
     do
         this.Title <- "AgentCanvas"
         this.Width <- 1280.
@@ -116,6 +119,7 @@ type MainWindow(root:string) as this =
     member _.Unsaved = unsaved
 
     member _.Retry() =
+        if readOnly then invalidOp "快照不能保存到原图"
         try
             store.Save doc
             unsaved <- false
@@ -124,30 +128,65 @@ type MainWindow(root:string) as this =
         this.Refresh()
 
     member _.Rename(title:string) =
+        if readOnly then invalidOp "快照不能重命名"
         doc <- { doc with Title=title; Version=doc.Version+1 }
         this.Retry()
 
     member _.NewDocument title =
         if not unsaved then
+            readOnly <- false
             doc <- Scene.empty title
             this.Retry()
             board.Reset()
 
     member _.OpenDocument key =
         if not unsaved then
+            readOnly <- false
             doc <- store.Load key
             board.Reset()
+
+    member _.IsReadOnly = readOnly
+    member _.OpenId (value:string) =
+        match store.Resolve(value.Trim()) with
+        | Some snapshot when not unsaved ->
+            readOnly <- true
+            doc <- snapshot
+            board.Reset()
+            true
+        | _ -> false
+
+    member _.Share() =
+        if unsaved || readOnly then invalidOp "请先保存原图"
+        store.Share doc
+
+    member _.Revoke token =
+        if not readOnly then store.Revoke(doc.Id,token)
+
+    member private _.Sharing() =
+        let copy () =
+            try Dialogs.copyText this "只读 ID · 固定当前版本" (this.Share())
+            with :? Microsoft.Data.Sqlite.SqliteException -> Dialogs.message this "授权失败" "请检查本机存储。"
+        Dialogs.choices this "分享与授权" [
+            "复制只读 ID · 固定当前版本",copy
+            for a in store.Grants doc.Id do
+                let suffix = a.Token.Substring(a.Token.Length-6)
+                $"撤销只读授权 · …{suffix} · v{a.Version}",(fun () -> this.Revoke a.Token; this.Sharing())
+        ]
 
     member private _.Dispatch cmd =
         match cmd with
         | Pair -> Connection.settings this store server (fun () -> mcpError <- false; this.Refresh())
         | Retry -> this.Retry()
         | _ when unsaved -> this.Retry()
+        | Share -> this.Sharing()
         | New -> Dialogs.prompt this "新建画布" "未命名画布" this.NewDocument
         | Documents ->
             Dialogs.choices this "画布与最近记录" [
                 "新建空白画布", (fun () -> this.Dispatch New)
-                "重命名当前画布", (fun () -> Dialogs.prompt this "重命名" doc.Title this.Rename)
+                "通过 ID 打开", (fun () -> Dialogs.prompt this "粘贴画布 ID" "" (fun value ->
+                    if not (this.OpenId value) then Dialogs.message this "无法打开" "ID 无效或已撤销。"))
+                if not readOnly then
+                    "重命名当前画布", (fun () -> Dialogs.prompt this "重命名" doc.Title this.Rename)
                 for r in store.Recent do
                     (if r.Key=doc.Id then "✓  " else "     ") + r.Name, (fun () -> this.OpenDocument r.Key)
             ]
@@ -159,4 +198,4 @@ type MainWindow(root:string) as this =
         this.Retry()
     member private _.Refresh() =
         let state = if server.Running then "MCP 已开启" elif mcpError then "MCP 启动失败" else "MCP 未开启"
-        (this :> IViewHost).Update(Some(Shell.view doc board unsaved state this.Dispatch))
+        (this :> IViewHost).Update(Some(Shell.view doc board unsaved state readOnly this.Dispatch))

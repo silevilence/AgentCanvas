@@ -13,9 +13,6 @@ open ModelContextProtocol.Protocol
 open Avalonia.Controls
 open Avalonia.Input.Platform
 
-module Secrets =
-    let token () = RandomNumberGenerator.GetHexString(48)
-
 /// Pairing authenticates a local MCP client, distinct from access to any canvas.
 type LocalServer(store:Store) =
     let pairingKey =

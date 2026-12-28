@@ -107,3 +107,41 @@ let T02_reopen_documents_and_retry_failed_save () = ui (fun () ->
     again.OpenDocument(a.Id)
     Assert.Equal(a,again.Document)
     again.Close())
+
+[<Fact>]
+let T04_snapshots_are_frozen_and_revocable () = ui (fun () ->
+    let root = newStore()
+    let w = show root
+    let tile = find "tile_rect" w |> center w
+    drag w tile (Point(450.,340.))
+    let a = w.Share()
+    drag w tile (Point(750.,350.))
+    let b = w.Share()
+    let id = w.Document.Id
+    Assert.NotEqual<string>(a,b)
+    Assert.False(w.OpenId(id))
+    w.Close()
+    let r = show root
+    Assert.True(r.OpenId a)
+    Assert.True(r.IsReadOnly)
+    Assert.Single(r.Document.Items) |> ignore
+    drag r tile (Point(690.,350.))
+    drag r (Point(450.,340.)) (Point(600.,500.))
+    press r Key.Delete RawInputModifiers.None
+    Assert.Single(r.Document.Items) |> ignore
+    Assert.True(r.OpenId b)
+    Assert.Equal(2,r.Document.Items.Length)
+    r.OpenDocument(id)
+    r.Revoke a
+    Assert.False(r.OpenId a)
+    Assert.False(r.IsReadOnly)
+    Assert.True(r.OpenId b)
+    r.OpenDocument(id)
+    use locked = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={root}/canvas.db;Pooling=False")
+    locked.Open()
+    use tx = locked.BeginTransaction()
+    r.Rename("未保存的修改")
+    Assert.Throws<InvalidOperationException>(fun () -> r.Share() |> ignore) |> ignore
+    tx.Rollback()
+    r.Retry()
+    r.Close())
