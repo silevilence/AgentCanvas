@@ -25,6 +25,8 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     let mutable gesture = None
     let mutable editing = false
     let mutable cursor = Point()
+    let mutable delta = Vector.Zero
+    let mutable guides : float option * float option = None,None
     let mutable zoom = 1.
     let mutable pan = Vector.Zero
     let mutable space = false
@@ -34,9 +36,19 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     let purple = Draw.brush "#6746E9"
     let visible (p:Point) = Rect(this.Bounds.Size).Contains(this.OnScreen p)
     let selected (o:Item) = selection.Contains o.Id
+    let translate (start:Point) (mods:KeyModifiers) =
+        let d = Vector(cursor.X-start.X,cursor.Y-start.Y)
+        let offset,lines =
+            if mods.HasFlag KeyModifiers.Alt || d.Length*zoom<1. then d,(None,None)
+            else
+                let group,others = (getDoc()).Items |> Array.partition selected
+                let area = group |> Array.map Scene.bounds |> Array.reduce (fun a b -> a.Union b)
+                Scene.snap zoom area others d
+        delta <- offset
+        guides <- lines
     let preview (o:Item) =
         match gesture with
-        | Some(Moving p) when selected o -> Scene.move (cursor.X-p.X) (cursor.Y-p.Y) o
+        | Some(Moving _) when selected o -> Scene.move delta.X delta.Y o
         | Some(Sizing(t,i)) when t.Id=o.Id -> Scene.adjust i cursor o
         | _ -> o
     let drawn (p:Point) (o:Item) =
@@ -47,6 +59,8 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
             Scene.resize (Rect(x,y,max 6. (abs(p.X-cursor.X)),max 6. (abs(p.Y-cursor.Y)))) o
     let stop () =
         gesture <- None
+        guides <- None,None
+        delta <- Vector.Zero
         this.InvalidateVisual()
     let select ids =
         selection <- ids
@@ -193,6 +207,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
             let p = e.GetPosition this
             cursor <- world p
             match gesture with
+            | Some(Moving p) -> translate p e.KeyModifiers
             | Some(Inking pts) -> sample pts
             | Some(Pan(start,origin)) -> pan <- origin + Vector(p.X-start.X,p.Y-start.Y)
             | _ -> ()
@@ -206,7 +221,10 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         cursor <- world (e.GetPosition this)
         let active = gesture
         match active with
-        | Some(Moving _) | Some(Sizing _) -> change preview
+        | Some(Moving p) ->
+            translate p e.KeyModifiers
+            change preview
+        | Some(Sizing _) -> change preview
         | _ -> ()
         stop()
         e.Pointer.Capture null
@@ -270,6 +288,10 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         use _view = ctx.PushTransform(Matrix.CreateScale(zoom,zoom) * Matrix.CreateTranslation(pan))
         let border = Pen(purple,1.5/zoom)
         for o in (getDoc()).Items do Draw.item ctx (preview o)
+        let guide = Pen(Draw.brush "#E34F95",1./zoom,DashStyle([|4.;3.|],0.))
+        let low,high = world (Point()),world (Point(size.Width,size.Height))
+        fst guides |> Option.iter (fun x -> ctx.DrawLine(guide,Point(x,low.Y),Point(x,high.Y)))
+        snd guides |> Option.iter (fun y -> ctx.DrawLine(guide,Point(low.X,y),Point(high.X,y)))
         let active =
             match gesture with
             | Some(Marquee(p,prev)) ->

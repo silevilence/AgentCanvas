@@ -82,7 +82,7 @@ module Shell =
                                     TextBlock.foreground "#73798F"
                                     TextBlock.fontSize 12.
                                     TextBlock.isHitTestVisible false
-                                    TextBlock.text "Alt 切换重叠对象       空格平移       滚轮缩放"
+                                    TextBlock.text "Alt 点击切换、拖动免吸附      空格平移      滚轮缩放"
                                 ]
                     ]
                 ]

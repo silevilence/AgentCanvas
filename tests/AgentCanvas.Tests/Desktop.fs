@@ -437,3 +437,33 @@ let T13_marquee_toggle_move_and_delete () = ui (fun () ->
         drag w (p 525. 320.) (p 525. 320.)
         Assert.Empty(selection w)
     w.Close())
+
+[<Fact>]
+let T14_edges_center_snap_bypass () = ui (fun () ->
+    let w = show (newStore())
+    for z in [0.5;1.4] do
+        w.NewDocument "对齐"
+        let p x y = at w x y
+        for x,y,width in [230.,156.,180.;560.,280.,82.;630.,390.,120.] do
+            click w "tool_rect"
+            drag w (p x y) (p (x+width) (y+55.))
+        w.ZoomAt(z,Point(450.,300.))
+        let loc x y = (find "Board" w).TranslatePoint(w.OnScreen(Point(x,y)),w).Value
+        let move index x offset mods =
+            let o = w.Document.Items[index]
+            modified w mods (loc (o.X+25.) (o.Y+23.)) (loc (x+25.+offset/z) (o.Y+23.))
+            w.Document.Items[index].X
+        let no,alt = RawInputModifiers.None,RawInputModifiers.Alt
+        Assert.Equal(230.,move 1 230. 3. no,3)
+        Assert.Equal(260.,move 2 260. 4. no,3)
+        Assert.Equal(328.,move 1 328. -3. no,3)
+        Assert.Equal(230.+3./z,move 2 230. 3. alt,3)
+        Assert.Equal(126.+9./z,move 2 126. 9. no,3)
+        let o = w.Document.Items[2]
+        w.MouseDown(loc (o.X+25.) (o.Y+25.),MouseButton.Left)
+        w.MouseMove(loc (230.+25.+2./z) (o.Y+25.))
+        screenshot w (sprintf "14-guides-%g.png" z)
+        w.MouseUp(loc (230.+25.+2./z) (o.Y+25.),MouseButton.Left)
+        Assert.Equal(230.,w.Document.Items[2].X,3)
+        Assert.Equal(3,w.Document.Items.Length)
+    w.Close())

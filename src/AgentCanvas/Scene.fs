@@ -92,6 +92,32 @@ module Scene =
             let y = if top then anchor.Y-h else anchor.Y
             resize (Rect(x,y,w,h)) o
 
+    // Pull like anchors together. A side may also align with the opposite side.
+    // Threshold and guides stay a fixed size on screen, independent of zoom.
+    let snap zoom (area:Rect) (others:Item array) (delta:Vector) =
+        let axis (range:Rect -> float*float) distance =
+            let first,last = range area
+            let mutable best = 6./zoom
+            let mutable guide = None
+            let consider a b =
+                let correction = b - a - distance
+                if abs correction < abs best then
+                    best <- correction
+                    guide <- Some b
+            for item in others do
+                let low,high = bounds item |> range
+                consider first low
+                consider last high
+                consider ((first+last)/2.) ((low+high)/2.)
+                consider last low
+                consider first high
+            match guide with
+            | Some _ -> distance+best,guide
+            | None -> distance,None
+        let x,v = axis (fun r -> r.Left,r.Right) delta.X
+        let y,h = axis (fun r -> r.Top,r.Bottom) delta.Y
+        Vector(x,y),(v,h)
+
     let near tolerance (p:Point) (a:Point) (b:Point) =
         let dx,dy = b.X-a.X,b.Y-a.Y
         let t = ((p.X-a.X)*dx+(p.Y-a.Y)*dy)/max 0.000001 (dx*dx+dy*dy) |> max 0. |> min 1.
