@@ -14,7 +14,7 @@ open Avalonia.Controls
 open Avalonia.Input.Platform
 
 /// Pairing authenticates a local MCP client, distinct from access to any canvas.
-type LocalServer(store:Store,?editor:EditorHooks) =
+type LocalServer(store:Store,?editor:EditorHooks,?shelf:Shelf) =
     let pairingKey =
         match store.GetSetting("pairing","") with
         | "" ->
@@ -55,7 +55,7 @@ type LocalServer(store:Store,?editor:EditorHooks) =
         let stop = new Threading.CancellationTokenSource()
         builder.Services.AddMcpServer()
             .WithHttpTransport(fun o -> o.Stateless <- true)
-            .WithTools<CanvasTools>(CanvasTools(store,defaultArg editor EditorHooks.NoWindow,stop.Token))
+            .WithTools<CanvasTools>(CanvasTools(store,Option.defaultWith (fun () -> Shelf store) shelf,defaultArg editor EditorHooks.NoWindow,stop.Token))
             |> ignore
         let web = builder.Build()
         web.Use(Func<HttpContext,RequestDelegate,Task>(authorize)) |> ignore

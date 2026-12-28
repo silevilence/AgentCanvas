@@ -128,10 +128,18 @@ module LibraryDialogs =
                 for entry in book.Entries do
                     let key = entry.Key
                     let title = text $"{entry.Name}\n{entry.Category}"
-                    title.Width <- 148.
+                    title.Width <- 128.
+                    let share = CheckBox(Name="shared_"+key,Content="允许 Agent",IsChecked=Nullable entry.Shared)
+                    share.Click.Add(fun _ ->
+                        try
+                            shelf.UpdateEntry(k,key,fun value -> {value with Shared=share.IsChecked.GetValueOrDefault()})
+                        with _ ->
+                            share.IsChecked <- Nullable(not(share.IsChecked.GetValueOrDefault()))
+                            message dialog "权限未更改" "无法保存设置，请检查本机存储。")
                     row [
                         Thumbnail(entry.Shape,shelf.Bitmap,72.,51.)
                         title
+                        share
                         launch ("renameSymbol_"+key) "改名" (fun () ->
                             rename owner "重命名组件" entry.Name (fun name ->
                                 shelf.UpdateEntry(k,key,fun value -> {value with Name=name})))

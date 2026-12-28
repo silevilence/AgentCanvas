@@ -143,7 +143,7 @@ type MainWindow(root:string) as this =
                 if viewing before.Id then
                     doc <- updated
                     board.Reset()
-                    this.Notify $"Agent 已更新至版本 {doc.Version} · Ctrl+Z 可撤销" })
+                    this.Notify $"Agent 已更新至版本 {doc.Version} · Ctrl+Z 可撤销" },shelf)
     do
         this.Title <- "AgentCanvas"
         this.Width <- 1280.

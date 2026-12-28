@@ -105,7 +105,7 @@ exception private WaitForEditor of Task
 
 /// Limit outstanding renders; all reads observe the same committed document as the desktop.
 [<McpServerToolType>]
-type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
+type CanvasTools(store:Store,shelf:Shelf,editor:EditorHooks,shutdown:CancellationToken) =
     let slots = new SemaphoreSlim(4,4)
 
     let run (ct:CancellationToken) (action:unit -> CallToolResult) = task {
@@ -148,13 +148,30 @@ type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
             if editable then info["editId"] <- JsonValue.Create(store.Share(doc,editable=true))
             ToolResult.pack(info,picture))
 
+    [<McpServerTool(Name="find_components",ReadOnly=true,OpenWorld=false);
+      Description("Search available editable templates by query or category, e.g. 按钮, UI 线框, 简笔画. Use {kind:'component',componentId,x,y,width,text} in create_canvas or op:'add' in apply_changes. width and editable text are optional.")>]
+    member _.Find(ct:CancellationToken,[<Optional;DefaultParameterValue("")>] query:string,
+                  [<Optional;DefaultParameterValue("")>] category:string) =
+        run ct (fun () ->
+            let contains (value:string) (filter:string) =
+                String.IsNullOrWhiteSpace filter || value.Contains(filter.Trim(),StringComparison.OrdinalIgnoreCase)
+            let entries =
+                shelf.Available
+                |> Seq.filter (fun entry ->
+                    contains entry.Category category && (contains entry.Name query || contains entry.Key query || contains entry.Category query))
+                |> Seq.map (fun e -> {|componentId=e.Key;name=e.Name;category=e.Category;width=e.Shape.W;height=e.Shape.H|})
+                |> Array.ofSeq
+            let info = JsonObject()
+            info["components"] <- JsonSerializer.SerializeToNode entries
+            ToolResult.pack(info,None))
+
     [<McpServerTool(Name="create_canvas",Destructive=false,OpenWorld=false);
-      Description("Create a local AgentCanvas drawing. items is an array. Rect/circle/diamond/high/num use {kind,x,y,width,height,stroke,fill,weight}; lowercase kinds. Text/note/num need text and optionally fontSize. Line/arrow/both use x,y,x2,y2. Pen uses points:[[x,y],...]. Grid: {kind:'grid',rows,columns,labels:true,caption,cellSize:72,cells:[{row:2,column:4,text:'?',fill:'#00786D',emphasis:true}]}. Rows and columns are 1-based. To position by relation assign key:'A' then another item with place:{below:'A',gap:16,align:'right'} (also above, leftOf, rightOf). Connect using {kind:'arrow',from:{target:'A',edge:'right'},to:{target:'B',edge:'left'}}. Omit absolute coordinates for relations. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
+      Description("Create a local AgentCanvas drawing. items is an array. Rect/circle/diamond/high/num use {kind,x,y,width,height,stroke,fill,weight}; lowercase kinds. Text/note/num need text and optionally fontSize. Line/arrow/both use x,y,x2,y2. Pen uses points:[[x,y],...]. Find reusable UI or drawings with find_components; use {kind:'component',componentId,x,y,text?}. Grid: {kind:'grid',rows,columns,labels:true,caption,cellSize:72,cells:[{row:2,column:4,text:'?',fill:'#00786D',emphasis:true}]}. Rows and columns are 1-based. To position by relation assign key:'A' then another item with place:{below:'A',gap:16,align:'right'} (also above, leftOf, rightOf). Connect using {kind:'arrow',from:{target:'A',edge:'right'},to:{target:'B',edge:'left'}}. Omit absolute coordinates for relations. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
     member _.Create(items:JsonObject array, ct:CancellationToken,
                     [<Optional; DefaultParameterValue("Agent 画布")>] title:string,
                     [<Optional; DefaultParameterValue(true)>] image:bool,
                     [<Optional; DefaultParameterValue(false)>] editable:bool) =
-        run ct (fun () -> deliver (Commands.create title items) image editable)
+        run ct (fun () -> deliver (Commands.create shelf title items) image editable)
 
     [<McpServerTool(Name="apply_changes",Destructive=true,OpenWorld=false);
       Description("Atomically edit a canvas by edit ID and its last read base_version. changes = [{op:'add',kind:'rect',x,y,width,height}, {op:'update',id,x,y,stroke}, {op:'delete',id}]. For a grid use {op:'set_cell',id,row,column,text,fill,emphasis} (1-based, omit unchanged fields) or {op:'update',id,caption}. Same kinds as create_canvas, e.g. add an arrow with x,y,x2,y2. Use original screenshot pixels if sourceWidth is present. On conflict, read again. Only return the new readId and optional PNG to the user.")>]
@@ -166,7 +183,7 @@ type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
             let ready = editor.WhenIdle before.Id
             if not ready.IsCompleted then raise(WaitForEditor ready)
             if before.Version<>base_version then JsonFields.fail $"版本冲突，当前版本 {before.Version}。请重新读取后修改。"
-            let after = Commands.apply changes before
+            let after = Commands.apply shelf changes before
             let answer = deliver after image false
             editor.OnCommit before after
             answer)

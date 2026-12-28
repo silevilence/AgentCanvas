@@ -130,3 +130,12 @@ type Shelf(store:Store) =
                 store.PutBook(updated.Key,Storage.encode updated))
             refresh()
         additions.Count
+
+    member this.Available =
+        Seq.append (Templates.builtins()) (this.Symbols |> Seq.filter (fun e -> e.Shared))
+
+    member this.Instantiate key =
+        this.Available
+        |> Seq.tryFind (fun entry -> entry.Key=key)
+        |> Option.map (fun entry -> Scene.clone entry.Shape)
+        |> Option.defaultWith (fun () -> raise(CanvasError "组件不可用或未开放。"))

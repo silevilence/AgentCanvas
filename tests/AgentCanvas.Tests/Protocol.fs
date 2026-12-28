@@ -569,3 +569,57 @@ let T27_relative_layout_and_connectors () = scenario (fun w c -> task {
         good more
         Assert.Equal(a.X+a.W+24.,w.Document.Items[3].X)
 })
+
+[<Fact>]
+let T33_lookup_authorized_components_and_recheck () = scenario (fun w c -> task {
+    let t = Templates.builtins() |> List.find (fun e -> e.Key="button")
+    let privateEntry = w.Shelf.SaveSelection("甲库","导航","未公开按钮",[|t.Shape|])
+    let entry = w.Shelf.SaveSelection("甲库","导航","可用按钮",[|t.Shape|])
+    let search query category = call c "find_components" ["query",query;"category",category]
+    let! builtin = search "按钮" "UI 线框"
+    good builtin
+    Assert.Contains("button",body builtin)
+    let! none = search "" "导航"
+    good none
+    Assert.Empty((json none).["components"].AsArray())
+    let toggle () =
+        click w "libraries"
+        let d = child w
+        click d ("shared_"+entry.Key)
+        d.Close()
+    toggle()
+    let! visible = search "按钮" "导航"
+    good visible
+    let exposed = Assert.Single((json visible).["components"].AsArray())
+    Assert.DoesNotContain(privateEntry.Key,body visible)
+    Assert.DoesNotContain("甲库",body visible)
+    Assert.Equal(entry.Key,exposed["componentId"].GetValue<string>())
+    let symbol key x text = box {|kind="component";componentId=key;x=x;y=160;text=text|}
+    let create key = call c "create_canvas" ["items",[|symbol key 90 "确定";symbol key 335 "返回"|];"editable",true]
+    let! denied = create privateEntry.Key
+    rejected denied
+    let! pair = create entry.Key
+    good pair
+    let edit = (json pair).["editId"].GetValue<string>()
+    Assert.True(w.OpenId edit)
+    let a,b = w.Document.Items[0],w.Document.Items[1]
+    Assert.Equal("确定",(Library.labelOf a).Text)
+    Assert.Equal("返回",(Library.labelOf b).Text)
+    Assert.NotEqual<string>(a.Id,b.Id)
+    let add () = change c edit w.Document.Version [|box {|op="add";kind="component";componentId=entry.Key;x=660;y=245|}|]
+    let! added = add()
+    good added
+    toggle()
+    let! hidden = search "" "导航"
+    Assert.Empty((json hidden).["components"].AsArray())
+    let! stale = create entry.Key
+    rejected stale
+    let! refused = add()
+    rejected refused
+    let p = Images.position w (a.X+32.) (a.Y+20.)
+    drag w p (p+Avalonia.Vector(50.,30.))
+    Library.editLabel w "单独修改"
+    Assert.Equal("单独修改",(Library.labelOf w.Document.Items[0]).Text)
+    Assert.Equal(b,w.Document.Items[1])
+    Assert.Equal(3,w.Document.Items.Length)
+})

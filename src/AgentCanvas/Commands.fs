@@ -141,17 +141,36 @@ module Commands =
                 | _ -> fail "cells 应为数组，条目数量不能超过网格格数。"
         Scene.at (Avalonia.Point(s.ToX(number f "x" (s.X o.X)),s.ToY(number f "y" (s.Y o.Y)))) o
 
-    let createItem s (fields:JsonObject) =
+    let private instance (shelf:Shelf) (s:Space) fields =
+        validateKeys ["kind";"op";"componentId";"x";"y";"width";"text"] fields
+        let shape = shelf.Instantiate (str fields "componentId" "")
+        let label = str fields "text" ""
+        let shape =
+            if label.Length>4096 then fail "组件标签过长。"
+            elif label="" then shape
+            else
+                match Labels.tryFind shape with
+                | Some target -> Labels.replace target label shape
+                | _ -> fail "组件没有可编辑标签。"
+        let p = Avalonia.Point(s.ToX (number fields "x" 0.),s.ToY (number fields "y" 0.))
+        if shape.W=0. then Scene.at p shape
+        else
+            let w = number fields "width" shape.W |> positive "width" 100000.
+            let factor = w*s.K/shape.W
+            Scene.resize (Avalonia.Rect(p,Avalonia.Size(w*s.K,shape.H*factor))) shape
+
+    let createItem (shelf:Shelf) s (fields:JsonObject) =
         if isNull fields then fail "图形不能为空。"
-        if str fields "kind" ""="grid" then readGrid s fields None
+        if str fields "kind" ""="component" then instance shelf s fields
+        elif str fields "kind" ""="grid" then readGrid s fields None
         else
             validateKeys itemFields fields
             parseItem s fields None
 
-    let create title (items:JsonObject array) =
+    let create shelf title (items:JsonObject array) =
         if isNull items || items.Length>2000 then fail "items 应为数组，最多 2000 项。"
         if String.IsNullOrWhiteSpace title || title.Length>80 then fail "标题应为 1 到 80 个字符。"
-        let layout = Placement([||],1.,createItem plain)
+        let layout = Placement([||],1.,createItem shelf plain)
         items |> Array.iteri (fun i fields ->
             try layout.Add fields
             with CanvasError msg -> fail $"第 {i+1} 个对象无效。{msg}")
@@ -163,10 +182,10 @@ module Commands =
             validateKeys ("id"::List.except ["kind"] itemFields) fields
             parseItem s fields (Some o)
 
-    let apply (changes:JsonObject array) (doc:Document) =
+    let apply shelf (changes:JsonObject array) (doc:Document) =
         if isNull changes || changes.Length=0 || changes.Length>2000 then fail "一次修改应提供 1 至 2000 项变更。"
         let s = space doc.Items
-        let layout = Placement(doc.Items,s.K,createItem s)
+        let layout = Placement(doc.Items,s.K,createItem shelf s)
         let result = layout.Items
         changes |> Array.iteri (fun i fields ->
             try
