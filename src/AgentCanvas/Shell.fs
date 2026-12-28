@@ -5,6 +5,7 @@ open System
 open Avalonia
 open Avalonia.Controls
 open Avalonia.Input
+open Avalonia.Threading
 open Avalonia.Layout
 open Avalonia.Media
 open Avalonia.FuncUI
@@ -12,12 +13,14 @@ open Avalonia.FuncUI.DSL
 open Avalonia.FuncUI.Hosts
 open Avalonia.FuncUI.Types
 
-type Command = Documents | New | Retry | Pair | Share | Step of redo:bool
+type Command =
+    | Documents | New | Retry | Pair | Share | Step of redo:bool
+    | ToggleLock | ReplaceImage | RemoveImage | InsertImage
 
 open Widgets
 
 module Shell =
-    let view (doc:Document) (board:Board) unsaved (mcp:string) readOnly (history:History) dispatch : IView =
+    let view (doc:Document) (board:Board) unsaved (mcp:string) readOnly (history:History) feedback dispatch : IView =
         DockPanel.create [
             DockPanel.background "White"
             DockPanel.children [
@@ -51,7 +54,11 @@ module Shell =
                         ]
                     ])
                 ]
-                palette board
+                palette board [
+                    if not readOnly then
+                        for o in doc.Items do
+                            if o.Background then imageActions o.Locked (fun () -> dispatch ToggleLock) (fun () -> dispatch ReplaceImage) (fun () -> dispatch RemoveImage)
+                ]
                 Grid.create [
                     Grid.children [
                         ContentControl.create [
@@ -68,7 +75,7 @@ module Shell =
                             icon "fit" "fit" "适应内容 F" board.Fit
                         ]
                         if not readOnly then
-                            toolbar board
+                            toolbar board (fun () -> dispatch InsertImage)
                             floating HorizontalAlignment.Left VerticalAlignment.Bottom [
                                 button "undo" "撤销 Ctrl+Z" "undo" "" false false history.CanUndo (fun () -> dispatch (Step false))
                                 button "redo" "重做 Ctrl+Y" "redo" "" false false history.CanRedo (fun () -> dispatch (Step true))
@@ -84,6 +91,7 @@ module Shell =
                                     TextBlock.isHitTestVisible false
                                     TextBlock.text "Alt 点击切换、拖动免吸附      空格平移      滚轮缩放"
                                 ]
+                        if feedback<>"" then notice feedback
                     ]
                 ]
             ]
@@ -111,7 +119,9 @@ type MainWindow(root:string) as this =
             let h = History()
             histories.Add(key,h)
             h
-    let board = Board((fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()),(fun () -> readOnly))
+    let mutable feedback = ""
+    let noticeTimer = DispatcherTimer(Interval=TimeSpan.FromSeconds 4.)
+    let board = Board(store.Bitmap,(fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()),(fun () -> readOnly))
     do
         this.Title <- "AgentCanvas"
         this.Width <- 1280.
@@ -119,7 +129,14 @@ type MainWindow(root:string) as this =
         this.MinWidth <- 900.
         this.MinHeight <- 560.
         this.WindowStartupLocation <- WindowStartupLocation.CenterScreen
+        noticeTimer.Tick.Add(fun _ ->
+            noticeTimer.Stop()
+            feedback <- ""
+            this.Refresh())
         this.KeyDown.Add(fun e ->
+            if e.KeyModifiers.HasFlag KeyModifiers.Control && e.Key=Key.V then
+                this.Paste(false,false)
+                e.Handled <- true
             if e.KeyModifiers.HasFlag KeyModifiers.Control && (e.Key=Key.Z || e.Key=Key.Y) then
                 this.Step(e.Key=Key.Y || e.KeyModifiers.HasFlag KeyModifiers.Shift)
                 e.Handled <- true)
@@ -133,6 +150,7 @@ type MainWindow(root:string) as this =
                 } |> ignore)
         this.Closing.Add(fun e -> if unsaved then this.Retry(); e.Cancel <- unsaved)
         this.Closed.Add(fun _ ->
+            noticeTimer.Stop()
             server.Stop().GetAwaiter().GetResult()
             (store :> IDisposable).Dispose())
         this.Refresh()
@@ -199,6 +217,33 @@ type MainWindow(root:string) as this =
                 $"撤销只读授权 · …{suffix} · v{a.Version}",(fun () -> this.Revoke a.Token; this.Sharing())
         ]
 
+    member _.Notify text =
+        noticeTimer.Stop()
+        feedback <- text
+        this.Refresh()
+        noticeTimer.Start()
+
+    member private _.Paste(file,replace) =
+        if not (readOnly || board.Busy) then
+            let sourceId = doc.Id
+            task {
+                try
+                    let! value = if file then Images.fromFile this else Images.fromClipboard this
+                    match value with
+                    | Some image when this.IsVisible && doc.Id=sourceId && not readOnly ->
+                        try
+                            let items = Images.insert store doc replace image
+                            this.Commit items
+                            board.Reset()
+                            board.Fit()
+                        finally
+                            if file then image.Dispose()
+                    | _ -> ()
+                with
+                | CanvasError msg -> this.Notify msg
+                | _ -> this.Notify "无法读取图片，请检查文件、剪贴板或本机存储后重试。"
+            } |> ignore
+
     member private _.Dispatch cmd =
         match cmd with
         | Step redo -> this.Step redo
@@ -206,6 +251,16 @@ type MainWindow(root:string) as this =
         | Retry -> this.Retry()
         | _ when unsaved -> this.Retry()
         | Share -> this.Sharing()
+        | InsertImage -> this.Paste(true,false)
+        | ReplaceImage -> this.Paste(false,true)
+        | ToggleLock | RemoveImage when not readOnly ->
+            let items = doc.Items |> Array.choose (fun o ->
+                if not o.Background then Some o
+                elif cmd=RemoveImage && not o.Locked then None
+                else Some {o with Locked=not o.Locked})
+            this.Commit items
+            board.Reset()
+        | ToggleLock | RemoveImage -> ()
         | New -> Dialogs.prompt this "新建画布" "未命名画布" this.NewDocument
         | Documents ->
             Dialogs.choices this "画布与最近记录" [
@@ -242,4 +297,4 @@ type MainWindow(root:string) as this =
 
     member private _.Refresh() =
         let state = if server.Running then "MCP 已开启" elif mcpError then "MCP 启动失败" else "MCP 未开启"
-        (this :> IViewHost).Update(Some(Shell.view doc board unsaved state readOnly (history doc.Id) this.Dispatch))
+        (this :> IViewHost).Update(Some(Shell.view doc board unsaved state readOnly (history doc.Id) feedback this.Dispatch))

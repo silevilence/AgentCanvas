@@ -19,6 +19,7 @@
     <Compile Include="Dialogs.fs" />
     <Compile Include="Draw.fs" />
     <Compile Include="Rendering.fs" />
+    <Compile Include="Images.fs" />
     <Compile Include="Commands.fs" />
     <Compile Include="CanvasTools.fs" />
     <Compile Include="LocalServer.fs" />

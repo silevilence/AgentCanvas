@@ -14,7 +14,7 @@ type private Gesture =
     | Sizing of Item * int
     | Pan of Point * Vector
 
-type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> unit, isReadOnly:unit -> bool) as this =
+type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> unit, isReadOnly:unit -> bool) as this =
     inherit Control(Name="Board", Focusable=true, ClipToBounds=true)
 
     static let hand = lazy(new Cursor(StandardCursorType.Hand))
@@ -76,7 +76,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         let updated = old |> Array.map (fun o -> if selected o then f o else o)
         if old<>updated && not(isReadOnly()) then commit updated
     let hits (p:Point) cycle =
-        let candidates = (getDoc()).Items |> Array.rev |> Array.filter (Scene.hit zoom p)
+        let candidates = (getDoc()).Items |> Array.rev |> Array.filter (fun o -> not o.Locked && Scene.hit zoom p o)
         match Array.tryFindIndex selected candidates with
         | Some i when cycle -> Some candidates[(i+1)%candidates.Length]
         | _ -> Array.tryHead candidates
@@ -87,7 +87,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     let boxed start existing =
         let area = frame start
         (getDoc()).Items
-        |> Array.filter (fun o -> area.Contains(Scene.bounds o))
+        |> Array.filter (fun o -> not o.Locked && area.Contains(Scene.bounds o))
         |> Array.map (fun o -> o.Id)
         |> Set.ofArray
         |> Set.union existing
@@ -174,7 +174,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
                     commit (items |> Array.collect (fun o -> if selected o then o.Children else [|o|]))
                     select (g.Children |> Array.map (fun o -> o.Id) |> Set.ofArray)
                 | _ -> ()
-            elif picked.Length>=2 && Array.forall (fun o -> Scene.depth o<16) picked then
+            elif picked.Length>=2 && Array.forall (fun o -> not o.Background && Scene.depth o<16) picked then
                 let group = Scene.group picked
                 let last = Array.last picked
                 commit [| for o in items do
@@ -277,7 +277,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
             e.Handled <- true
         | Key.A when e.KeyModifiers.HasFlag KeyModifiers.Control ->
             tool <- "select"
-            select ((getDoc()).Items |> Array.map (fun o -> o.Id) |> Set.ofArray)
+            select ((getDoc()).Items |> Array.filter (fun o -> not o.Locked) |> Array.map (fun o -> o.Id) |> Set.ofArray)
             e.Handled <- true
         | _ when e.KeyModifiers.HasFlag KeyModifiers.Control -> ()
         | Key.Space -> space <- true
@@ -309,7 +309,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
                 ctx.DrawEllipse(dot,null,Point(x,y),0.9,0.9)
         use _view = ctx.PushTransform(Matrix.CreateScale(zoom,zoom) * Matrix.CreateTranslation(pan))
         let border = Pen(purple,1.5/zoom)
-        for o in (getDoc()).Items do Draw.item ctx (preview o)
+        for o in (getDoc()).Items do Draw.item lookup ctx (preview o)
         let guide = Pen(Draw.brush "#E34F95",1./zoom,DashStyle([|4.;3.|],0.))
         let low,high = world (Point()),world (Point(size.Width,size.Height))
         fst guides |> Option.iter (fun x -> ctx.DrawLine(guide,Point(x,low.Y),Point(x,high.Y)))
@@ -332,6 +332,6 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         | Some(Inking pts) ->
             let pen = Pen(Draw.brush penStyle.Stroke,penStyle.Weight,lineCap=PenLineCap.Round,lineJoin=PenLineJoin.Round)
             Draw.stroke ctx pen (pts.ToArray())
-        | Some(Placing(_,o)) when visible cursor -> Draw.item ctx (Scene.centered cursor o)
-        | Some(Drawing(p,o)) when not(Scene.hasText o) -> Draw.item ctx (drawn p o)
+        | Some(Placing(_,o)) when visible cursor -> Draw.item lookup ctx (Scene.centered cursor o)
+        | Some(Drawing(p,o)) when not(Scene.hasText o) -> Draw.item lookup ctx (drawn p o)
         | _ -> ()

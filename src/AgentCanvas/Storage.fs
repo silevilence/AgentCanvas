@@ -5,6 +5,7 @@ open System.IO
 open System.Security.Cryptography
 open System.Text.Json
 open Microsoft.Data.Sqlite
+open Avalonia.Media.Imaging
 
 module Storage =
     let defaultRoot () =
@@ -32,6 +33,11 @@ type Store(root:string) =
         connection.Open()
         connection
 
+    let images = Collections.Generic.Dictionary<string,Bitmap>()
+    let fifo = Collections.Generic.Queue<string>()
+    let mutable pixels = 0L
+    let cost (b:Bitmap) = int64 b.PixelSize.Width * int64 b.PixelSize.Height
+
     let mutable transaction : SqliteTransaction = null
     let command sql (args:(string*obj) list) =
         let cmd = db.CreateCommand()
@@ -51,12 +57,39 @@ type Store(root:string) =
             token TEXT PRIMARY KEY, canvas TEXT NOT NULL REFERENCES canvases(id),
             version INTEGER NOT NULL, snapshot TEXT NOT NULL
           );
+          CREATE TABLE IF NOT EXISTS images(hash TEXT PRIMARY KEY, png BLOB NOT NULL);
           CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS canvases(
             id TEXT PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL,
             updated INTEGER NOT NULL, document TEXT NOT NULL
           );
         """ []
+
+    /// Image bytes are immutable. History and snapshots reuse the same content key.
+    member _.PutImage(png:byte array) =
+        let key = Convert.ToHexString(SHA256.HashData png)
+        execute "INSERT OR IGNORE INTO images VALUES($key,$png)" ["$key",key;"$png",png]
+        key
+
+    member _.GetImage key =
+        use cmd = command "SELECT png FROM images WHERE hash=$key" ["$key",key]
+        cmd.ExecuteScalar() :?> byte array
+
+    member this.Bitmap(key:string) =
+        match images.TryGetValue key with
+        | true,bitmap -> bitmap
+        | _ ->
+            use stream = new MemoryStream(this.GetImage key,false)
+            let bitmap = new Bitmap(stream)
+            while fifo.Count>0 && (pixels+cost bitmap>48000000L || fifo.Count>=48) do
+                let old = fifo.Dequeue()
+                pixels <- pixels-cost images[old]
+                images[old].Dispose()
+                images.Remove old |> ignore
+            pixels <- pixels + cost bitmap
+            images.Add(key,bitmap)
+            fifo.Enqueue key
+            bitmap
 
     member _.GetSetting(key,fallback) =
         use cmd = command "SELECT value FROM settings WHERE key=$key" ["$key",key]
@@ -115,4 +148,6 @@ type Store(root:string) =
         execute "DELETE FROM grants WHERE token=$token AND canvas=$id" ["$token",token;"$id",id]
 
     interface IDisposable with
-        member _.Dispose() = db.Dispose()
+        member _.Dispose() =
+            for bitmap in images.Values do bitmap.Dispose()
+            db.Dispose()

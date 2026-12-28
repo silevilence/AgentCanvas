@@ -20,7 +20,10 @@ type Item =
       Text: string
       FontSize: float
       Points: Vertex array
-      Children: Item array }
+      Children: Item array
+      Asset: string
+      Locked: bool
+      Background: bool }
 
 type Document =
     { Id: string
@@ -33,7 +36,8 @@ module Scene =
     let empty title = { Id = id(); Title = title; Version = 1; Items = [||] }
     let rectangle x y =
         { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.
-          Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||]; Children=[||] }
+          Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||]; Children=[||]
+          Asset=""; Locked=false; Background=false }
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
     let rec move dx dy (o:Item) =
         { o with X=o.X+dx; Y=o.Y+dy; Children=Array.map (move dx dy) o.Children }
@@ -105,7 +109,7 @@ module Scene =
             let w = max 6. (if left then anchor.X-p.X else p.X-anchor.X)
             let h = max 6. (if top then anchor.Y-p.Y else p.Y-anchor.Y)
             let w,h =
-                if o.Kind="group" then
+                if o.Kind="group" || o.Kind="image" then
                     let k = min (100000./max o.W o.H) (max (w/o.W) (h/o.H))
                     o.W*k,o.H*k
                 elif hasText o then
@@ -128,7 +132,7 @@ module Scene =
                 if abs correction < abs best then
                     best <- correction
                     guide <- Some b
-            for item in others do
+            for item in others |> Array.filter (fun o -> not o.Locked) do
                 let low,high = bounds item |> range
                 consider first low
                 consider last high

@@ -16,7 +16,7 @@ module ToolResult =
     let failure msg =
         CallToolResult(IsError=Nullable true,Content=ResizeArray<ContentBlock>[TextContentBlock(Text=msg) :> ContentBlock])
 
-    let render (doc:Document) access output scale =
+    let render lookup (doc:Document) access output scale =
         if not (List.contains output ["image";"objects";"both"]) then
             raise(CanvasError "output 可选 image、objects 或 both。")
         let bounds = Rendering.extent doc.Items
@@ -31,11 +31,16 @@ module ToolResult =
         info["offsetY"] <- JsonValue.Create bounds.Y
         info["scale"] <- JsonValue.Create(scale:float)
         if output<>"image" then
-            info["items"] <- JsonSerializer.SerializeToNode(doc.Items,options)
+            let rec clean (node:JsonNode) =
+                node.AsObject().Remove("asset") |> ignore
+                for child in node["children"].AsArray() do clean child
+            let items = JsonSerializer.SerializeToNode(doc.Items,options)
+            for item in items.AsArray() do clean item
+            info["items"] <- items
         let picture =
             if output="objects" then None
             else
-                use bitmap = Rendering.bitmap doc.Items bounds scale
+                use bitmap = Rendering.bitmap lookup doc.Items bounds scale
                 Some (Rendering.png bitmap)
         info,picture
 
@@ -66,7 +71,7 @@ type CanvasTools(store:Store) =
 
     let deliver (doc:Document) image =
         let output = if image then "both" else "objects"
-        let info,picture = ToolResult.render doc "read" output 1.
+        let info,picture = ToolResult.render store.Bitmap doc "read" output 1.
         store.Atomic(fun () ->
             store.Save doc
             info["readId"] <- JsonValue.Create(store.Share doc)
@@ -93,4 +98,4 @@ type CanvasTools(store:Store) =
                     match doc.Items |> Array.tryFind (fun o -> o.Id=object_id) with
                     | Some o -> [|o|]
                     | None -> raise(CanvasError "找不到指定对象。")
-            ToolResult.render {doc with Items=items} "read" output scale |> ToolResult.pack)
+            ToolResult.render store.Bitmap {doc with Items=items} "read" output scale |> ToolResult.pack)

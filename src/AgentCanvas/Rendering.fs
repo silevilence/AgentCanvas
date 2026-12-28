@@ -22,14 +22,14 @@ module Rendering =
             raise(CanvasError "图像超限。比例应大于 0 且不超过 4，边长最多 16384，总计最多 3200 万像素。")
         PixelSize(int w,int h)
 
-    let bitmap items (r:Rect) scale =
+    let bitmap lookup items (r:Rect) scale =
         let pixels = size r scale
         let bmp = new RenderTargetBitmap(pixels,Vector(96.,96.))
         try
             use ctx = bmp.CreateDrawingContext()
             ctx.DrawRectangle(Brushes.White,null,Rect(0.,0.,float pixels.Width,float pixels.Height))
             use _view = ctx.PushTransform(Matrix.CreateTranslation(-r.X,-r.Y) * Matrix.CreateScale(scale,scale))
-            Array.iter (Draw.item ctx) items
+            Array.iter (Draw.item lookup ctx) items
             bmp
         with _ ->
             bmp.Dispose()
