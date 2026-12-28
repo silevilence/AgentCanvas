@@ -31,12 +31,25 @@ module Draw =
             g.EndFigure true
         ctx.DrawGeometry(fill,pen,geometry)
 
+    let stroke (ctx:DrawingContext) (pen:Pen) (points:Point array) =
+        if points.Length=1 then
+            ctx.DrawEllipse(pen.Brush,null,points[0],pen.Thickness/2.,pen.Thickness/2.)
+        elif points.Length>1 then
+            let geometry = StreamGeometry()
+            do
+                use path = geometry.Open()
+                path.BeginFigure(points[0],false)
+                for i in 1..points.Length-1 do path.LineTo points[i]
+                path.EndFigure false
+            ctx.DrawGeometry(null,pen,geometry)
+
     let item (ctx:DrawingContext) (o:Item) =
         let pen = Pen(brush o.Stroke, o.Weight, lineCap=PenLineCap.Round, lineJoin=PenLineJoin.Round)
         let fill,r = brush o.Fill,Scene.bounds o
         let pt u v = Point(o.X+u*o.W,o.Y+v*o.H)
         let poly pairs = pairs |> Array.map (fun (u,v) -> pt u v) |> polygon ctx fill pen
         match o.Kind with
+        | "pen" -> stroke ctx pen (Scene.vertices o)
         | "line" | "arrow" | "both" ->
             for points in Scene.trails o do
                 for i in 1..points.Length-1 do ctx.DrawLine(pen,points[i-1],points[i])

@@ -334,3 +334,64 @@ let T11_chinese_text_commit_cancel_and_undo () = ui (fun () ->
     click blank "commitText"
     Assert.Empty w.Document.Items
     w.Close())
+
+let stroke (w:Window) (points:Point array) =
+    w.MouseDown(points[0],MouseButton.Left)
+    for p in points do w.MouseMove p
+    w.MouseUp(Array.last points,MouseButton.Left)
+    pump()
+
+let modified (w:Window) modifiers a b =
+    w.MouseMove(a,modifiers)
+    w.MouseDown(a,MouseButton.Left,modifiers)
+    w.MouseMove(b,modifiers)
+    w.MouseUp(b,MouseButton.Left,modifiers)
+    pump()
+
+let selection (w:Window) =
+    (find "Board" w :?> Board).Selected |> Array.map (fun o -> o.Id) |> Array.toList
+
+[<Fact>]
+let T12_select_the_actual_stroke () = ui (fun () ->
+    let w = show (newStore())
+    let p x y = at w x y
+    let mid = p 350. 280.
+    click w "tool_pen"
+    stroke w [| p 270. 200.;mid;p 430. 360. |]
+    stroke w [| p 430. 200.;mid;p 270. 360. |]
+    let cx = p 580. 280.
+    stroke w [| for i in 0..28 do
+                    let a = float i * Math.PI / 14.
+                    cx+Vector(cos a*80.,sin a*80.) |]
+    let items = w.Document.Items
+    Assert.Equal(3,items.Length)
+    w.MouseDown(p 200. 410.,MouseButton.Left)
+    w.MouseMove(p 700. 440.)
+    press w Key.Escape RawInputModifiers.None
+    w.MouseUp(p 700. 440.,MouseButton.Left)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal(2,w.Document.Items.Length)
+    press w Key.Y RawInputModifiers.Control
+    drag w cx cx
+    Assert.Empty(selection w)
+    for z in [0.5;2.] do
+        w.ZoomAt(z,Point(350.,280.))
+        drag w (mid+Vector(1.,2.)) (mid+Vector(1.,2.))
+        Assert.Equal<string list>([items[1].Id],selection w)
+        modified w RawInputModifiers.Alt mid mid
+        Assert.Equal<string list>([items[0].Id],selection w)
+    click w "color5"
+    click w "thicker"
+    let a = w.Document.Items[0]
+    Assert.NotEqual<string>(items[0].Stroke,a.Stroke)
+    Assert.True(a.Weight>items[0].Weight)
+    screenshot w "12-crossing.png"
+    press w Key.Delete RawInputModifiers.None
+    Assert.Equal<Item array>(items[1..],w.Document.Items)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal(a,w.Document.Items[0])
+    let q = mid-Vector(85.,85.)
+    drag w q (q+Vector(60.,0.))
+    Assert.Equal(a.X+30.,w.Document.Items[0].X,3)
+    Assert.Equal<Item array>(items[1..],w.Document.Items[1..])
+    w.Close())

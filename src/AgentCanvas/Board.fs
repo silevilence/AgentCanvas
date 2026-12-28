@@ -8,6 +8,7 @@ open Avalonia.Media
 type private Gesture =
     | Placing of Point * Item
     | Drawing of Point * Item
+    | Inking of ResizeArray<Point>
     | Moving of Point
     | Sizing of Item * int
     | Pan of Point * Vector
@@ -19,6 +20,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     static let cross = lazy(new Cursor(StandardCursorType.Cross))
     let mutable selection = Set.empty<string>
     let mutable tool = "select"
+    let mutable penStyle = { Scene.shape "pen" with Weight=3.; Stroke="#6345EC" }
     let mutable gesture = None
     let mutable editing = false
     let mutable cursor = Point()
@@ -58,6 +60,13 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         let old = (getDoc()).Items
         let updated = old |> Array.map (fun o -> if selected o then f o else o)
         if old<>updated && not(isReadOnly()) then commit updated
+    let hits (p:Point) cycle =
+        let candidates = (getDoc()).Items |> Array.rev |> Array.filter (Scene.hit zoom p)
+        match Array.tryFindIndex selected candidates with
+        | Some i when cycle -> Some candidates[(i+1)%candidates.Length]
+        | _ -> Array.tryHead candidates
+    let sample (points:ResizeArray<Point>) =
+        if Scene.distance cursor points[points.Count-1] * zoom >= 0.65 then points.Add cursor
     let handle (p:Point) =
         match this.Selected with
         | [|o|] ->
@@ -75,8 +84,13 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         this.Focus() |> ignore
         select Set.empty
 
+    member _.PenStyle = penStyle
+
     member _.Style fn =
-        change fn
+        if tool="pen" && selection.IsEmpty then
+            penStyle <- fn penStyle
+            refresh()
+        else change fn
         this.Focus() |> ignore
 
     member _.Reset() = this.SetTool "select"
@@ -140,13 +154,15 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         elif pointer.Properties.IsLeftButtonPressed then
             let p = world pointer.Position
             cursor <- p
-            if tool<>"select" && not (isReadOnly()) then
+            if tool="pen" && not(isReadOnly()) then
+                gesture <- Some(Inking(ResizeArray [p]))
+            elif tool<>"select" && not (isReadOnly()) then
                 gesture <- Some(Drawing(p,Scene.shape tool))
             else
                 match handle p with
                 | Some g when not(isReadOnly()) -> gesture <- Some g
                 | _ ->
-                    match (getDoc()).Items |> Array.tryFindBack (Scene.hit zoom p) with
+                    match hits p (e.KeyModifiers.HasFlag KeyModifiers.Alt) with
                     | Some o ->
                         select (Set.singleton o.Id)
                         if Scene.hasText o && e.ClickCount=2 then this.Edit(o,false)
@@ -162,6 +178,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
             let p = e.GetPosition this
             cursor <- world p
             match gesture with
+            | Some(Inking pts) -> sample pts
             | Some(Pan(start,origin)) -> pan <- origin + Vector(p.X-start.X,p.Y-start.Y)
             | _ -> ()
             this.InvalidateVisual()
@@ -179,6 +196,10 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         stop()
         e.Pointer.Capture null
         match active with
+        | Some(Inking pts) ->
+            sample pts
+            let stroke = Scene.path (pts.ToArray()) { penStyle with Id=Scene.id() }
+            commit (Array.append (getDoc()).Items [|stroke|])
         | Some(Placing(_,o)) when visible cursor -> add (Scene.centered cursor o)
         | Some(Placing(start,o)) when Scene.distance start cursor * zoom < 4. ->
             add (Scene.centered (world (Rect(this.Bounds.Size).Center)) o)
@@ -201,6 +222,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         | _ when e.KeyModifiers.HasFlag KeyModifiers.Control -> ()
         | Key.Space -> space <- true
         | Key.F -> this.Fit()
+        | Key.P -> this.SetTool "pen"
         | Key.T -> this.SetTool "text"
         | Key.S -> this.SetTool "note"
         | Key.V -> this.SetTool "select"
@@ -228,6 +250,9 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
                 for p in Scene.handles o do
                     ctx.DrawEllipse(Brushes.White,border,p,4.5/zoom,4.5/zoom)
         match gesture with
+        | Some(Inking pts) ->
+            let pen = Pen(Draw.brush penStyle.Stroke,penStyle.Weight,lineCap=PenLineCap.Round,lineJoin=PenLineJoin.Round)
+            Draw.stroke ctx pen (pts.ToArray())
         | Some(Placing(_,o)) when visible cursor -> Draw.item ctx (Scene.centered cursor o)
         | Some(Drawing(p,o)) when not(Scene.hasText o) -> Draw.item ctx (drawn p o)
         | _ -> ()

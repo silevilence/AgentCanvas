@@ -73,7 +73,7 @@ module Shell =
                                 button "undo" "撤销 Ctrl+Z" "undo" "" false false history.CanUndo (fun () -> dispatch (Step false))
                                 button "redo" "重做 Ctrl+Y" "redo" "" false false history.CanRedo (fun () -> dispatch (Step true))
                             ]
-                            if board.Selected.Length>0 then properties board
+                            if board.Selected.Length>0 || board.Tool="pen" then properties board
                             else
                                 TextBlock.create [
                                     TextBlock.margin (Thickness(0.,0.,0.,32.))
@@ -82,7 +82,7 @@ module Shell =
                                     TextBlock.foreground "#73798F"
                                     TextBlock.fontSize 12.
                                     TextBlock.isHitTestVisible false
-                                    TextBlock.text "拖放图形        空格拖动画布        滚轮缩放"
+                                    TextBlock.text "Alt 切换重叠对象       空格平移       滚轮缩放"
                                 ]
                     ]
                 ]

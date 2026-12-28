@@ -130,7 +130,7 @@ module Widgets =
 
     let toolbar (board:Board) =
         floating HorizontalAlignment.Center VerticalAlignment.Top [
-            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"text","文字 T";"note","便签 S"] do
+            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"pen","画笔 P · 按 V 选择单笔";"text","文字 T";"note","便签 S"] do
                 if key="rect" then sep()
                 button ("tool_"+key) tip key "" (board.Tool=key) false true (fun () -> board.SetTool key)
         ]
@@ -138,7 +138,7 @@ module Widgets =
     let colors = [|"#292A3A";violet;"#407CEF";"#11A586";"#F3AE30";"#EF525E"|]
 
     let properties (board:Board) =
-        let first = board.Selected[0]
+        let first = if board.Selected.Length=0 then board.PenStyle else board.Selected[0]
         let changeWeight d = board.Style(fun o -> { o with Weight=max 1. (min 32. (o.Weight+d)) })
         floating HorizontalAlignment.Center VerticalAlignment.Bottom [
             for i,c in colors |> Array.indexed do
@@ -162,7 +162,7 @@ module Widgets =
                 ]
             if Scene.hasText first then
                 icon "editText" "text" "编辑文字" (fun () -> board.Edit(first,false))
-            if not (Scene.isSegment first) && first.Kind<>"text" then
+            if not (Scene.isSegment first) && first.Kind<>"text" && first.Kind<>"pen" then
                 icon "fill" "paint" "填充 · 浅色／实色／透明／白色" (fun () ->
                     board.Style(fun o ->
                         let soft = "#38"+o.Stroke.TrimStart('#')
@@ -186,5 +186,6 @@ module Widgets =
                 heading (sprintf "%g" first.Weight) 13.
                 icon "thicker" "plus" "线条加粗" (fun () -> changeWeight 1.)
             sep()
-            icon "delete" "trash" "删除 Delete" board.Delete
+            if board.Selected.Length=0 then action "endPen" "完成" board.Reset
+            else icon "delete" "trash" "删除 Delete" board.Delete
         ]
