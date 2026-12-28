@@ -146,9 +146,11 @@ module Commands =
                 | _ -> fail "cells 应为数组，条目数量不能超过网格格数。"
         Scene.at (Avalonia.Point(s.ToX(number f "x" (s.X o.X)),s.ToY(number f "y" (s.Y o.Y)))) o
 
-    let private instance (shelf:Shelf) (s:Space) fields =
-        validateKeys ["kind";"op";"componentId";"x";"y";"width";"text"] fields
-        let shape = shelf.Instantiate (str fields "componentId" "")
+    let private placeInstance (s:Space) fields existing (shape:Item) =
+        let x,y,width =
+            if existing then s.X shape.X,s.Y shape.Y,shape.W/s.K
+            else 0.,0.,shape.W
+
         let label = str fields "text" ""
         let shape =
             if label.Length>4096 then fail "组件标签过长。"
@@ -157,16 +159,18 @@ module Commands =
                 match Labels.tryFind shape with
                 | Some target -> Labels.replace target label shape
                 | _ -> fail "组件没有可编辑标签。"
-        let p = Avalonia.Point(s.ToX (number fields "x" 0.),s.ToY (number fields "y" 0.))
+        let p = Avalonia.Point(s.ToX (number fields "x" x),s.ToY (number fields "y" y))
         if shape.W=0. then Scene.at p shape
         else
-            let w = number fields "width" shape.W |> positive "width" 100000.
+            let w = number fields "width" width |> positive "width" 100000.
             let factor = w*s.K/shape.W
             Scene.resize (Avalonia.Rect(p,Avalonia.Size(w*s.K,shape.H*factor))) shape
 
     let createItem (shelf:Shelf) s (fields:JsonObject) =
         if isNull fields then fail "图形不能为空。"
-        if str fields "kind" ""="component" then instance shelf s fields
+        if str fields "kind" ""="component" then
+            validateKeys ["kind";"op";"componentId";"x";"y";"width";"text"] fields
+            shelf.Instantiate (str fields "componentId" "") |> placeInstance s fields false
         elif str fields "kind" ""="grid" then readGrid s fields None
         else
             validateKeys itemFields fields
@@ -183,6 +187,9 @@ module Commands =
 
     let updateItem s (fields:JsonObject) (o:Item) =
         if o.Kind="grid" then readGrid s fields (Some o)
+        elif o.Kind="group" then
+            validateKeys ["id";"op";"x";"y";"width";"text"] fields
+            placeInstance s fields true o
         else
             validateKeys ("id"::List.except ["kind"] itemFields) fields
             parseItem s fields (Some o)

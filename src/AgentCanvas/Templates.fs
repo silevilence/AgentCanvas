@@ -215,7 +215,7 @@ module Labels =
                     if child.Id=target.Id then fit parent child
                     elif child.Children.Length>0 then within child
                     else child)
-            {Scene.group children with Id=parent.Id}
+            {Scene.group children with Id=parent.Id;Layer=parent.Layer}
         if root.Id=target.Id then Draw.withText value root else within root
 
 type Thumbnail(shape:Item,lookup,width,height) =

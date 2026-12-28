@@ -18,8 +18,9 @@ module internal JsonFields =
     let number (o:JsonObject) (key:string) fallback =
         match o[key] with
         | null -> fallback
+        | v when v.GetValueKind()<>Text.Json.JsonValueKind.Number -> fail $"{key} 必须是数字。"
         | v ->
-            match Double.TryParse(v.ToString(), Globalization.CultureInfo.InvariantCulture) with
+            match Double.TryParse(v.ToString(), Globalization.NumberStyles.Float, Globalization.CultureInfo.InvariantCulture) with
             | true,n when Double.IsFinite n && abs n <= 1000000. -> n
             | _ -> fail $"{key} 必须是有效坐标。"
 

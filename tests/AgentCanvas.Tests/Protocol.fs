@@ -852,3 +852,39 @@ let T10_named_stroke_roundtrips_after_fill () = scenario (fun w c -> task {
     let! stillReadable = call c "read_canvas" ["canvas_id",w.Share()]
     good stillReadable
 })
+
+[<Fact>]
+let T33_update_one_component_after_instantiation () = scenario (fun w c -> task {
+    let button x = {|kind="component";componentId="button";x=x;y=120;text="提交"|}
+    let! created = call c "create_canvas" ["items",[|button 10;button 300|];"editable",true]
+    good created
+    let token = (json created).["editId"].GetValue<string>()
+    Assert.True(w.OpenId token)
+    let before,other = w.Document.Items[0],w.Document.Items[1]
+    let! updated = change c token 1 [|box {|op="update";id=before.Id;x=60;width=180;text="重新提交"|}|]
+    good updated
+    let edited = w.Document.Items[0]
+    Assert.Equal("重新提交",(Library.labelOf edited).Text)
+    Assert.Equal(60.,edited.X,4)
+    Assert.Equal(before.Y,edited.Y,4)
+    Assert.Equal(180.,edited.W,4)
+    Assert.Equal(before.H*180./before.W,edited.H,4)
+    Assert.Equal(before.Id,edited.Id)
+    Assert.Equal(before.Layer,edited.Layer)
+    Assert.Equal(other,w.Document.Items[1])
+})
+
+[<Fact>]
+let T05_limit_expanded_content_and_require_numeric_axes () = scenario (fun w c -> task {
+    let before = w.Recent.Length
+    let grid = {|kind="grid";rows=40;columns=40;cellSize=16|}
+    let! result = call c "create_canvas" ["items",Array.create 21 grid;"image",false]
+    rejected result
+    Assert.Contains("单元格",body result)
+    let! invalid = call c "create_canvas" ["items",[|{|kind="rect";x="1,000"|}|]]
+    rejected invalid
+    Assert.Equal(before,w.Recent.Length)
+    let! next = call c "create_canvas" ["items",[|grid|];"image",false]
+    good next
+    Assert.Equal(before+1,w.Recent.Length)
+})

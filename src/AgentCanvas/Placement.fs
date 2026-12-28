@@ -6,11 +6,25 @@ open System.Text.Json.Nodes
 open Avalonia
 open JsonFields
 
+/// Count nested members as soon as a template is expanded, before the next
+/// copy can be added. Apply the same limits to reads of hand-made drawings.
+type internal ContentBudget() =
+    let mutable nodes,points,cells,letters = 0,0,0,0
+    member this.Include(o:Item) =
+        nodes <- nodes+1
+        points <- points+o.Points.Length
+        cells <- cells+o.Cells.Length
+        letters <- letters+o.Text.Length
+        if nodes>12000 || points>200000 || cells>32000 || letters>1000000 then
+            fail "内容超过本机 MCP 限额。请分图或按对象读取。最多 12000 个对象（含组合成员）、20 万个点、32000 个单元格和 100 万字。"
+        Array.iter this.Include o.Children
+
 /// References are local to a single batch. Earlier items are available by key,
 /// existing objects by ID. Computed positions are intentionally not live links.
 type internal Placement(initial:Item array,scale:float,create:JsonObject -> Item) =
     let items = ResizeArray(initial)
     let aliases = Dictionary<string,string>()
+    let additions = ContentBudget()
 
     let resolve (key:string) =
         let id = match aliases.TryGetValue key with true,id -> id | _ -> key
@@ -83,5 +97,6 @@ type internal Placement(initial:Item array,scale:float,create:JsonObject -> Item
                 if Scene.distance a b < 0.1 then fail "两个端点重合。"
                 Scene.path [|a;b|] item
             else item
+        additions.Include result
         items.Add result
         if key<>"" then aliases.Add(key,result.Id)

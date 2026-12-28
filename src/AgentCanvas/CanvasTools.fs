@@ -65,6 +65,8 @@ module ToolResult =
     let render lookup (doc:Document) (items:Item array) access output scale =
         if not (List.contains output ["image";"objects";"both"]) then
             raise(CanvasError "output 可选 image、objects 或 both。")
+        let budget = ContentBudget()
+        Array.iter budget.Include items
         let bounds = Rendering.extent items
         let s = Commands.space doc.Items
         let size = Rendering.size bounds scale
@@ -179,7 +181,7 @@ type CanvasTools(store:Store,shelf:Shelf,editor:EditorHooks,shutdown:Cancellatio
         run ct (fun () -> deliver (Commands.create shelf title items) image editable)
 
     [<McpServerTool(Name="apply_changes",Destructive=true,OpenWorld=false);
-      Description("Atomically edit a canvas by edit ID and its last read base_version. changes = [{op:'add',kind:'rect',x,y,width,height}, {op:'update',id,x,y,stroke}, {op:'delete',id}]. For a grid use {op:'set_cell',id,row,column,text,fill,emphasis} (1-based, omit unchanged fields) or {op:'update',id,caption}. Same kinds as create_canvas, e.g. add an arrow with x,y,x2,y2. Use original screenshot pixels if sourceWidth is present. On conflict, read again. Only return the new readId and optional PNG to the user.")>]
+      Description("Atomically edit a canvas by edit ID and its last read base_version. changes = [{op:'add',kind:'rect',x,y,width,height}, {op:'update',id,x,y,stroke}, {op:'delete',id}]. For a grid use {op:'set_cell',id,row,column,text,fill,emphasis} (1-based, omit unchanged fields) or {op:'update',id,caption}. For an existing group use {op:'update',id,x,y,width,text} to move, resize proportionally or change its first label. Same kinds as create_canvas, e.g. add an arrow with x,y,x2,y2. Use original screenshot pixels if sourceWidth is present. On conflict, read again. Only return the new readId and optional PNG to the user.")>]
     member _.Apply(canvas_id:string, base_version:int, changes:JsonObject array, ct:CancellationToken,
                    [<Optional; DefaultParameterValue(true)>] image:bool) =
         run ct (fun () ->
