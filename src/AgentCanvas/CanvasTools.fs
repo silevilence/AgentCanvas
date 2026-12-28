@@ -137,7 +137,7 @@ type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
     }
 
     let resolve token =
-        store.Resolve token |> Option.defaultWith (fun () -> Commands.fail "ID 无效或已撤销。")
+        store.Resolve token |> Option.defaultWith (fun () -> JsonFields.fail "ID 无效或已撤销。")
 
     let deliver (doc:Document) image editable =
         let output = if image then "both" else "objects"
@@ -149,7 +149,7 @@ type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
             ToolResult.pack(info,picture))
 
     [<McpServerTool(Name="create_canvas",Destructive=false,OpenWorld=false);
-      Description("Create a local AgentCanvas drawing. items is an array. Rect/circle/diamond/high/num use {kind,x,y,width,height,stroke,fill,weight}; lowercase kinds. Text/note/num need text and optionally fontSize. Line/arrow/both use x,y,x2,y2. Pen uses points:[[x,y],...]. Grid: {kind:'grid',rows,columns,labels:true,caption,cellSize:72,cells:[{row:2,column:4,text:'?',fill:'#00786D',emphasis:true}]}. Rows and columns are 1-based. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
+      Description("Create a local AgentCanvas drawing. items is an array. Rect/circle/diamond/high/num use {kind,x,y,width,height,stroke,fill,weight}; lowercase kinds. Text/note/num need text and optionally fontSize. Line/arrow/both use x,y,x2,y2. Pen uses points:[[x,y],...]. Grid: {kind:'grid',rows,columns,labels:true,caption,cellSize:72,cells:[{row:2,column:4,text:'?',fill:'#00786D',emphasis:true}]}. Rows and columns are 1-based. To position by relation assign key:'A' then another item with place:{below:'A',gap:16,align:'right'} (also above, leftOf, rightOf). Connect using {kind:'arrow',from:{target:'A',edge:'right'},to:{target:'B',edge:'left'}}. Omit absolute coordinates for relations. Only request editable=true when further edits are needed. Keep editId private. Give the user the readId to open locally. PNG is included unless image=false.")>]
     member _.Create(items:JsonObject array, ct:CancellationToken,
                     [<Optional; DefaultParameterValue("Agent 画布")>] title:string,
                     [<Optional; DefaultParameterValue(true)>] image:bool,
@@ -162,10 +162,10 @@ type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
                    [<Optional; DefaultParameterValue(true)>] image:bool) =
         run ct (fun () ->
             let before,editable = resolve canvas_id
-            if not editable then Commands.fail "只读 ID 不能修改原图。"
+            if not editable then JsonFields.fail "只读 ID 不能修改原图。"
             let ready = editor.WhenIdle before.Id
             if not ready.IsCompleted then raise(WaitForEditor ready)
-            if before.Version<>base_version then Commands.fail $"版本冲突，当前版本 {before.Version}。请重新读取后修改。"
+            if before.Version<>base_version then JsonFields.fail $"版本冲突，当前版本 {before.Version}。请重新读取后修改。"
             let after = Commands.apply changes before
             let answer = deliver after image false
             editor.OnCommit before after

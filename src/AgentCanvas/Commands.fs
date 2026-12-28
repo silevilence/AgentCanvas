@@ -6,35 +6,7 @@ open Avalonia.Media
 
 /// Wire values are validated before any document or authorization is persisted.
 module Commands =
-    let fail reason = raise(CanvasError reason)
-
-    let str (o:JsonObject) (key:string) fallback =
-        match o[key] with
-        | null -> fallback
-        | v ->
-            try v.GetValue<string>()
-            with _ -> fail $"{key} 必须是字符串。"
-
-    let number (o:JsonObject) (key:string) fallback =
-        match o[key] with
-        | null -> fallback
-        | v ->
-            match Double.TryParse(v.ToString(), Globalization.CultureInfo.InvariantCulture) with
-            | true,n when Double.IsFinite n && abs n <= 1000000. -> n
-            | _ -> fail $"{key} 必须是有效坐标。"
-
-    let positive field maxValue n =
-        if n<=0. || n>maxValue then fail $"{field} 应大于 0 且不超过 {maxValue}。"
-        n
-
-    let color s =
-        match Color.TryParse(s:string) with
-        | true,_ -> s
-        | _ -> fail "颜色无效，请使用 #RRGGBB。"
-
-    let validateKeys (allowed:string list) (fields:JsonObject) =
-        for pair in fields do
-            if not (List.contains pair.Key allowed) then fail $"不支持字段 {pair.Key}。"
+    open JsonFields
 
     // Items are stored in canvas coordinates. MCP drawing instructions on an
     // annotated image always refer to original pixels, independent of the view.
@@ -179,7 +151,11 @@ module Commands =
     let create title (items:JsonObject array) =
         if isNull items || items.Length>2000 then fail "items 应为数组，最多 2000 项。"
         if String.IsNullOrWhiteSpace title || title.Length>80 then fail "标题应为 1 到 80 个字符。"
-        { Scene.empty title with Items=Array.map (createItem plain) items }
+        let layout = Placement([||],1.,createItem plain)
+        items |> Array.iteri (fun i fields ->
+            try layout.Add fields
+            with CanvasError msg -> fail $"第 {i+1} 个对象无效。{msg}")
+        { Scene.empty title with Items=layout.Items.ToArray() }
 
     let updateItem s (fields:JsonObject) (o:Item) =
         if o.Kind="grid" then readGrid s fields (Some o)
@@ -190,13 +166,14 @@ module Commands =
     let apply (changes:JsonObject array) (doc:Document) =
         if isNull changes || changes.Length=0 || changes.Length>2000 then fail "一次修改应提供 1 至 2000 项变更。"
         let s = space doc.Items
-        let result = ResizeArray(doc.Items)
+        let layout = Placement(doc.Items,s.K,createItem s)
+        let result = layout.Items
         changes |> Array.iteri (fun i fields ->
             try
                 if isNull fields then fail "变更不能为空。"
                 match str fields "op" "" with
                 | "add" ->
-                    result.Add(createItem s fields)
+                    layout.Add fields
                 | ("delete"|"update"|"set_cell") as op ->
                     let key = str fields "id" ""
                     let index = result.FindIndex(fun o -> o.Id=key)

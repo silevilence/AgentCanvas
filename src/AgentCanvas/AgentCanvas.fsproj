@@ -24,6 +24,8 @@
     <Compile Include="Draw.fs" />
     <Compile Include="Rendering.fs" />
     <Compile Include="Images.fs" />
+    <Compile Include="JsonFields.fs" />
+    <Compile Include="Placement.fs" />
     <Compile Include="Commands.fs" />
     <Compile Include="CanvasTools.fs" />
     <Compile Include="LocalServer.fs" />

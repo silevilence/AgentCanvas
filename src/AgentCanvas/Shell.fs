@@ -133,7 +133,7 @@ type MainWindow(root:string) as this =
     let server =
         LocalServer(store,
             { WhenIdle = fun key ->
-                if viewing key && unsaved then Commands.fail "画布有未保存修改，请先在桌面重试保存。"
+                if viewing key && unsaved then JsonFields.fail "画布有未保存修改，请先在桌面重试保存。"
                 if viewing key then board.WhenIdle else Threading.Tasks.Task.CompletedTask
               OnCommit = fun before updated ->
                 (history before.Id).Record before.Items

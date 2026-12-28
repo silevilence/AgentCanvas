@@ -533,3 +533,39 @@ let T26_grid_step_and_non_square () = scenario (fun w c -> task {
     Assert.Equal(6,last.Cells.Length)
     Assert.Equal("末",last.Cells[5].Value)
 })
+
+[<Fact>]
+let T27_relative_layout_and_connectors () = scenario (fun w c -> task {
+    let create items = call c "create_canvas" ["items",box items;"editable",box true]
+    let below reference = {|below=reference;align="right";gap=16|}
+    let field left width = box {|key="A";kind="rect";x=left;y=80;width=width;height=60|}
+    let button reference = box {|key="B";kind="rect";width=80;height=38;place=below reference|}
+    let link a b = box {|kind="arrow"; from= {|target=a;edge="bottom"|}; ``to``= {|target=b;edge="top"|} |}
+    let before = w.Recent.Length
+    for items in
+        [ [|button "missing"|]
+          [|field 0 180;button "B"|]
+          [|field 0 180;box {|key="B";x=20;place=below "A"|}|]
+          [|field 0 180;link "A" "missing"|] ] do
+        let! bad = create items
+        rejected bad
+        Assert.Contains("第",body bad)
+        Assert.Equal(before,w.Recent.Length)
+    for x,width in [120,240;412,340] do
+        let! result = create [|field x width;button "A";link "A" "B"|]
+        good result
+        let edit = (json result).["editId"].GetValue<string>()
+        Assert.True(w.OpenId edit)
+        let a,b,l = w.Document.Items[0],w.Document.Items[1],w.Document.Items[2]
+        Assert.Equal(float x,a.X)
+        Assert.Equal(a.X+a.W,b.X+b.W)
+        Assert.Equal(a.Y+a.H+16.,b.Y)
+        let points = Scene.vertices l
+        Assert.Equal(Avalonia.Point(a.X+a.W/2.,a.Y+a.H),points[0])
+        Assert.Equal(Avalonia.Point(b.X+b.W/2.,b.Y),points[1])
+        let png = (result.Content[1] :?> ImageContentBlock).DecodedData.ToArray()
+        Assert.Equal<byte array>(png,Rendering.png (Images.copyImage w))
+        let! more = change c edit 1 [|box {|op="add";kind="diamond";place={|rightOf=a.Id;gap=24;align="center"|}|}|]
+        good more
+        Assert.Equal(a.X+a.W+24.,w.Document.Items[3].X)
+})
