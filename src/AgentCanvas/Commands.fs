@@ -77,7 +77,10 @@ module Commands =
             let start = Avalonia.Point(x a.X,y a.Y)
             let finish = Avalonia.Point(s.ToX (number fields "x2" (s.X b.X)),s.ToY (number fields "y2" (s.Y b.Y)))
             if Scene.distance start finish<0.1*s.K then fail "线段端点不能重合。"
-            Scene.path [|start;finish|] o
+            let path = if existing then Scene.vertices o else [|start;finish|]
+            path[0] <- start
+            path[path.Length-1] <- finish
+            Scene.path path o
         elif kind="pen" then
             if has "points" || not existing then Scene.path (samples s fields) o
             else Scene.at (Avalonia.Point(x o.X,y o.Y)) o

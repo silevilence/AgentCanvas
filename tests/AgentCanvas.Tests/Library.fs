@@ -392,3 +392,53 @@ let T32_limit_boundaries () = ui (fun () ->
         use stream = new IO.FileStream(path,IO.FileMode.Append)
         stream.WriteByte 32uy
     Assert.Throws<CanvasError>(fun () -> read()) |> ignore)
+
+[<Fact>]
+let T38_examples_are_native_editable_and_independent () = ui (fun () ->
+    let root = newStore()
+    let w = show root
+    w.Width <- 1440.
+    w.Height <- 900.
+    pump()
+    screenshot w "38-start.png"
+    click w "loginDemo"
+    let demo = w.Document
+    Assert.Equal("登录流程设计",demo.Title)
+    Assert.Contains(demo.Items,fun o -> o.Kind="note" && o.Text.Contains("重置页"))
+    Assert.Contains(demo.Items,fun o -> o.Kind="arrow")
+    Assert.DoesNotContain(demo.Items,fun o -> o.Kind="image")
+    screenshot w "38-login.png"
+    let frame = demo.Items |> Array.find (fun o -> o.Kind="group" && o.W>300.)
+    let p = Images.position w (frame.X+96.) (frame.Y+16.)
+    drag w p (p+Vector(0.,35.))
+    let moved = w.Document.Items |> Array.find (fun o -> o.Id=frame.Id)
+    Assert.True(moved.Y>frame.Y)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal<Item array>(demo.Items,w.Document.Items)
+    let viewId = w.Share()
+    w.NewDocument "临时空白"
+    pump()
+    click w "gridDemo"
+    let grid = w.Document.Items |> Array.find (fun o -> o.Kind="grid")
+    Assert.Equal("?",grid.Cells[8].Value)
+    let center = (Puzzle.rect grid 2 4).Center
+    let p = Images.position w center.X center.Y
+    drag w p p
+    click w "showAnswer"
+    Assert.Equal("5",(w.Document.Items |> Array.find (fun o -> o.Kind="grid")).Cells[8].Value)
+    screenshot w "38-explained.png"
+    press w Key.Z RawInputModifiers.Control
+    Assert.Contains(w.Document.Items,fun o -> o.Kind="grid" && o.Cells[8].Value="?")
+    w.NewDocument "通过 ID 查找"
+    pump()
+    click w "openById"
+    let prompt = child w
+    prompt.KeyTextInput viewId
+    click prompt "confirm"
+    Assert.True w.IsReadOnly
+    Assert.Equal<Item array>(demo.Items,w.Document.Items)
+    click w "help"
+    let tips = child w
+    screenshot tips "38-help.png"
+    tips.Close()
+    w.Close())

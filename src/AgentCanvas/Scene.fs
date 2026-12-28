@@ -23,6 +23,7 @@ type Item =
       Weight: float
       Text: string
       FontSize: float
+      Handwritten: bool
       Points: Vertex array
       Children: Item array
       Rows: int
@@ -47,7 +48,7 @@ module Scene =
     let rectangle x y =
         { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.; Angle=0.
           Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||]; Children=[||]
-          Rows=0; Columns=0; Labels=false; Cells=[||]
+          Rows=0; Columns=0; Labels=false; Cells=[||]; Handwritten=false
           Asset=""; SourceW=0; SourceH=0; Locked=false; Background=false }
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
     let rotation (o:Item) = Matrix.CreateRotation(o.Angle,(bounds o).Center)
@@ -101,7 +102,7 @@ module Scene =
         let o = { rectangle 0. 0. with Kind=kind }
         if kind="num" then { o with W=40.; H=40.; Stroke="#6949ED"; Weight=0. }
         elif kind="high" then { o with W=147.; H=32.; Stroke="#FFD333"; Weight=0. }
-        elif kind="note" then { o with W=195.; H=110.; Fill="#FFF1A8"; FontSize=20. }
+        elif kind="note" then { o with W=195.; H=110.; Fill="#FFF1A8"; FontSize=20.; Handwritten=true }
         elif isSegment o then
             path [| Point(0.,60.);Point(124.,0.) |] o
         elif kind="star" || kind="diamond" then { o with W=98.; H=98. }
@@ -194,10 +195,15 @@ module Scene =
 
     let trails (o:Item) = seq {
         let points = vertices o
+        let head i step =
+            let mutable j = i+step
+            while j+step>=0 && j+step<points.Length && distance points[i] points[j] < 20.+4.*o.Weight do
+                j <- j+step
+            arrowHead points[i] points[j] o.Weight
         yield points
         if o.Kind="arrow" || o.Kind="both" then
-            yield arrowHead (Array.last points) points[points.Length-2] o.Weight
-        if o.Kind="both" then yield arrowHead points[0] points[1] o.Weight
+            yield head (points.Length-1) -1
+        if o.Kind="both" then yield head 0 1
     }
 
     let rec hit zoom (p:Point) (o:Item) =
@@ -226,7 +232,7 @@ module Scene =
             o.Children |> Array.map inkBounds |> Array.reduce (fun a b -> a.Union b)
         else
             let visual =
-                if o.Kind="note" then Rect(o.X,o.Y-o.H*0.05,o.W,o.H*1.05)
+                if o.Kind="note" then Rect(o.X,o.Y-o.H*0.05,o.W,o.H*1.05).TransformToAABB(rotation o)
                 elif isSegment o then
                     trails o |> Seq.concat |> Seq.fold (fun (area:Rect) p -> area.Union(Rect(p,Size(0.001,0.001)))) r
                 else r

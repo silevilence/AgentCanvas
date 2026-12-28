@@ -37,6 +37,7 @@
     <Compile Include="LocalServer.fs" />
     <Compile Include="Icons.fs" />
     <Compile Include="Board.fs" />
+    <Compile Include="Examples.fs" />
     <Compile Include="Widgets.fs" />
     <Compile Include="Palette.fs" />
     <Compile Include="Shell.fs" />

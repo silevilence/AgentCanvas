@@ -15,7 +15,7 @@ open Avalonia.FuncUI.Types
 
 type Command =
     | ManageLibrary | SaveSymbol | ImportLibrary
-    | Documents | New | Retry | Pair | Share | Step of redo:bool
+    | Documents | New | LoginDemo | GridDemo | OpenById | Help | Retry | Pair | Share | Step of redo:bool
     | ToggleLock | ReplaceImage | RemoveImage | InsertImage | CopyImage | CopyDocument
 
 open Widgets
@@ -41,7 +41,7 @@ module Shell =
                                     if unsaved then action "retry" "未保存 · 重试" (fun () -> dispatch Retry)
                                     button "mcp" mcp "spark" mcp false false true (fun () -> dispatch Pair)
                                     sep()
-                                    button "copyImage" "预览并复制 Ctrl+Shift+C" "copy" "复制图片" false false true (fun () -> dispatch CopyImage)
+                                    button "copyImage" "预览并复制 Ctrl+C" "copy" "复制图片" false false true (fun () -> dispatch CopyImage)
                                     if readOnly then
                                         heading "只读快照" 14.
                                         button "copyDocument" "在独立的副本上修改" "copy" "编辑副本" false true true (fun () -> dispatch CopyDocument)
@@ -71,12 +71,15 @@ module Shell =
                             ContentControl.content (board :> obj)
                         ]
                         let scale z = board.ZoomAt(z,Rect(board.Bounds.Size).Center)
+                        if not readOnly && doc.Items.Length=0 && board.Tool="select" && not unsaved then
+                            start (fun () -> dispatch LoginDemo) (fun () -> dispatch GridDemo) (fun () -> dispatch OpenById)
                         floating HorizontalAlignment.Right VerticalAlignment.Bottom [
                             icon "less" "minus" "缩小" (fun () -> scale (board.Zoom / 1.2))
                             action "zoom" (sprintf "%.0f%%" (board.Zoom*100.)) (fun () -> scale 1.)
                             icon "more" "plus" "放大" (fun () -> scale (board.Zoom * 1.2))
                             sep()
                             icon "fit" "fit" "适应内容 F" board.Fit
+                            icon "help" "help" "快捷键与使用帮助 F1" (fun () -> dispatch Help)
                         ]
                         if not readOnly then
                             toolbar board (fun () -> dispatch InsertImage)
@@ -156,6 +159,9 @@ type MainWindow(root:string) as this =
             feedback <- ""
             this.Refresh())
         this.KeyDown.Add(fun e ->
+            if e.Key=Key.F1 then
+                this.Dispatch Help
+                e.Handled <- true
             if e.KeyModifiers.HasFlag KeyModifiers.Control && e.Key=Key.C then
                 this.Dispatch CopyImage
                 e.Handled <- true
@@ -293,6 +299,7 @@ type MainWindow(root:string) as this =
     member private _.Dispatch cmd =
         match cmd with
         | Step redo -> this.Step redo
+        | Help -> Dialogs.shortcuts this
         | Pair -> Connection.settings this store server (fun () -> mcpError <- false; this.Refresh())
         | ImportLibrary -> LibraryDialogs.pickImport this this.ImportFile this.Notify
         | ManageLibrary -> LibraryDialogs.manage this shelf
@@ -305,8 +312,9 @@ type MainWindow(root:string) as this =
         | Share -> this.Sharing()
         | CopyDocument ->
             try
-                match store.Resolve readToken with
-                | Some(source,false) ->
+                let source = if readOnly then store.Resolve readToken |> Option.map fst else Some doc
+                match source with
+                | Some source ->
                     let copy = Scene.duplicate source
                     store.Save copy
                     this.OpenDocument copy.Id
@@ -323,15 +331,30 @@ type MainWindow(root:string) as this =
             board.Reset()
         | ToggleLock | RemoveImage -> ()
         | New -> Dialogs.prompt this "新建画布" "未命名画布" this.NewDocument
+        | LoginDemo | GridDemo ->
+            let title,items =
+                if cmd=LoginDemo then "登录流程设计",Examples.login()
+                else "填格子 · 推理示例",Examples.puzzle()
+            doc <- {Scene.empty title with Items=items}
+            readOnly <- false
+            this.Retry()
+            board.Reset()
+            board.Fit()
+        | OpenById ->
+            Dialogs.prompt this "粘贴画布 ID" "" (fun value ->
+                if not (this.OpenId value) then Dialogs.message this "无法打开" "ID 无效或已撤销。")
         | Documents ->
             Dialogs.choices this "画布与最近记录" [
                 "新建空白画布", (fun () -> this.Dispatch New)
-                "通过 ID 打开", (fun () -> Dialogs.prompt this "粘贴画布 ID" "" (fun value ->
-                    if not (this.OpenId value) then Dialogs.message this "无法打开" "ID 无效或已撤销。"))
+                "通过 ID 打开", (fun () -> this.Dispatch OpenById)
+                "创建可编辑副本", (fun () -> this.Dispatch CopyDocument)
                 if not readOnly then
                     "重命名当前画布", (fun () -> Dialogs.prompt this "重命名" doc.Title this.Rename)
+                "预览并保存 PNG", (fun () -> this.Dispatch CopyImage)
+                "新建登录示例", (fun () -> this.Dispatch LoginDemo)
+                "新建填格示例", (fun () -> this.Dispatch GridDemo)
                 for r in store.Recent do
-                    (if r.Key=doc.Id then "✓  " else "     ") + r.Name, (fun () -> this.OpenDocument r.Key)
+                    (if r.Key=doc.Id && not readOnly then "✓  " else "     ") + r.Name, (fun () -> this.OpenDocument r.Key)
             ]
 
     member _.Document = doc

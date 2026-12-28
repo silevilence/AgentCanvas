@@ -26,6 +26,7 @@ module ToolResult =
         value["height"] <- JsonValue.Create (o.H/s.K)
         value["locked"] <- JsonValue.Create o.Locked
         if o.Angle<>0. then value["angle"] <- JsonValue.Create o.Angle
+        if o.Handwritten then value["handwritten"] <- JsonValue.Create true
         if o.Kind="image" then
             value["background"] <- JsonValue.Create o.Background
         else
@@ -53,6 +54,8 @@ module ToolResult =
             value["y"] <- JsonValue.Create (s.Y pts[0].Y)
             value["x2"] <- JsonValue.Create (s.X (Array.last pts).X)
             value["y2"] <- JsonValue.Create (s.Y (Array.last pts).Y)
+            if pts.Length>2 then
+                value["points"] <- JsonSerializer.SerializeToNode(pts |> Array.map (fun p -> [|s.X p.X;s.Y p.Y|]))
         elif o.Points.Length>0 then
             let points = Scene.vertices o |> Array.map (fun p -> [|s.X p.X;s.Y p.Y|])
             value["points"] <- JsonSerializer.SerializeToNode(points,options)

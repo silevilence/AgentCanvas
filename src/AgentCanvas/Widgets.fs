@@ -109,6 +109,27 @@ module Widgets =
 
     let colors = [|"#292A3A";violet;"#407CEF";"#11A586";"#F3AE30";"#EF525E"|]
 
+    let start login puzzle openId =
+        StackPanel.create [
+            StackPanel.horizontalAlignment HorizontalAlignment.Center
+            StackPanel.verticalAlignment VerticalAlignment.Center
+            StackPanel.spacing 14.
+            StackPanel.children [
+                TextBlock.create [
+                    TextBlock.horizontalAlignment HorizontalAlignment.Center
+                    TextBlock.text "从左侧拖入图形，或按 Ctrl + V 粘贴截图"
+                    TextBlock.foreground "#626981"
+                    TextBlock.fontSize 16.
+                    TextBlock.isHitTestVisible false
+                ]
+                row 8. [
+                    button "loginDemo" "新建可编辑的登录流程图" "rect" "登录示例" true false true login
+                    button "gridDemo" "新建可编辑的 5 × 5 网格" "grid" "填格示例" true false true puzzle
+                    button "openById" "打开 Agent 提供的本机画布" "share" "通过 ID 打开" true false true openId
+                ]
+            ]
+        ] |> View.withKey "start"
+
     let imageActions locked toggle replace remove =
         Border.create [
             Border.dock Dock.Bottom
@@ -206,6 +227,8 @@ module Widgets =
             inspector board [
                 button "editCell" "编辑单格 Enter" "pen" $"第 {row} 行 · 第 {col} 列" false false true (fun () -> board.GridDialog(Some o,true))
                 action "gridSettings" "说明与标号" (fun () -> board.GridDialog(Some o,false))
+                if Examples.canExplain o then
+                    button "showAnswer" "示例解题步骤" "spark" "演示解答" true false true (fun () -> board.Style Examples.explain)
                 sep()
                 icon "store" "save" "存入我的图库" save
                 icon "delete" "trash" "删除网格" board.Delete

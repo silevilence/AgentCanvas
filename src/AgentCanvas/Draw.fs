@@ -16,12 +16,18 @@ module Draw =
     let layout (text:string) size color maxWidth =
         new TextLayout(text,typeface,size,brush color,textWrapping=TextWrapping.Wrap,maxWidth=maxWidth)
 
+    let private hand = Typeface(FontFamily("KaiTi, STKaiti, Microsoft YaHei UI, Segoe UI, sans-serif"),weight=FontWeight.Bold)
+    let private paragraph (o:Item) text width =
+        if o.Handwritten then
+            new TextLayout(text,hand,o.FontSize,brush o.Stroke,textWrapping=TextWrapping.Wrap,maxWidth=width)
+        else layout text o.FontSize o.Stroke width
+
     let withText (text:string) (o:Item) =
         let text = text.Replace("\r\n","\n").TrimEnd()
         let note = o.Kind="note"
         let margin = if note then 0.8*o.FontSize else 0.15*o.FontSize
         let width = if note then max o.W (9.75*o.FontSize) else 32.*o.FontSize
-        use lines = layout text o.FontSize o.Stroke (width-2.*margin)
+        use lines = paragraph o text (width-2.*margin)
         let w = if note then width else ceil(lines.WidthIncludingTrailingWhitespace+2.*margin+1.)
         let h = max (if note then o.H else 0.) (ceil(lines.Height+2.*margin))
         { o with Text=text; W=w; H=h }
@@ -80,7 +86,7 @@ module Draw =
                 polygon ctx (brush "#2F583900") null [|pt 1. 0.82;pt 0.92 0.82;pt 0.92 1.|]
                 ctx.DrawRectangle(brush "#779B8352",null,Rect(pt 0.34 -0.05,pt 0.66 0.08))
             let margin = (if note then 0.8 else 0.15)*o.FontSize
-            use lines = layout o.Text o.FontSize o.Stroke (max 1. (o.W-2.*margin))
+            use lines = paragraph o o.Text (max 1. (o.W-2.*margin))
             lines.Draw(ctx,Point(o.X+margin,o.Y+margin))
         | "circle" -> ctx.DrawEllipse(fill,pen,r)
         | "diamond" -> poly [|0.,0.5;0.5,0.;1.,0.5;0.5,1.|]
@@ -113,4 +119,6 @@ module Draw =
                     g.CubicBezierTo(pt 1.05 0.3,pt 1.1 1.,pt 0.8 1.)
                     g.EndFigure true
             ctx.DrawGeometry(fill,pen,geometry)
-        | _ -> ctx.DrawRectangle(fill,pen,r,5.,5.)
+        | _ ->
+            let radius = min 12. (max 2. (min o.W o.H*0.14))
+            ctx.DrawRectangle(fill,pen,r,radius,radius)
