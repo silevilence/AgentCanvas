@@ -75,11 +75,11 @@ module Widgets =
             Border.height 20.
         ]
 
-    let floating (x:HorizontalAlignment) (y:VerticalAlignment) (actions:IView list) =
+    let private floater (margin:Thickness) (x:HorizontalAlignment) (y:VerticalAlignment) (actions:IView list) =
         Border.create [
             Border.horizontalAlignment x
             Border.verticalAlignment y
-            Border.margin (Thickness 19.)
+            Border.margin margin
             Border.cornerRadius 14.
             Border.background "White"
             Border.borderBrush "#E7E6EF"
@@ -88,6 +88,11 @@ module Widgets =
             Border.padding 5.
             Border.child (row 3. actions)
         ]
+
+    let floating x y actions = floater (Thickness 19.) x y actions
+    let private inspector (board:Board) actions =
+        let bottom = if board.Bounds.Width<1000. then 77. else 19.
+        floater (Thickness(5.,6.,5.,bottom)) HorizontalAlignment.Center VerticalAlignment.Bottom actions
 
     let primitives =
         [ "rect","矩形"; "circle","椭圆"; "diamond","菱形"; "tri","三角形"
@@ -136,10 +141,10 @@ module Widgets =
             ] |> View.withKey "notice")
         ]
 
-    let private shapeProperties (board:Board) =
+    let private shapeProperties (board:Board) save =
         let first = if board.Selected.Length=0 then board.PenStyle else board.Selected[0]
         let changeWeight d = board.Style(fun o -> { o with Weight=max 1. (min 32. (o.Weight+d)) })
-        floating HorizontalAlignment.Center VerticalAlignment.Bottom [
+        inspector board [
             for i,c in colors |> Array.indexed do
                 Button.create [
                     Button.name ("color"+string i)
@@ -189,17 +194,20 @@ module Widgets =
             if board.Selected.Length>=2 && not (board.Selected |> Array.exists (fun o -> o.Background)) then icon "group" "group" "组合 Ctrl+G" (fun () -> board.Group false)
             elif first.Kind="group" then action "ungroup" "拆分" (fun () -> board.Group true)
             if board.Selected.Length=0 then action "endPen" "完成" board.Reset
-            else icon "delete" "trash" "删除 Delete" board.Delete
+            else
+                icon "store" "save" "存入我的图库" save
+                icon "delete" "trash" "删除 Delete" board.Delete
         ]
 
-    let properties (board:Board) =
+    let properties (board:Board) save =
         match board.Selected with
         | [|o|] when o.Kind="grid" ->
             let row,col = board.CellPosition o
-            floating HorizontalAlignment.Center VerticalAlignment.Bottom [
+            inspector board [
                 button "editCell" "编辑单格 Enter" "pen" $"第 {row} 行 · 第 {col} 列" false false true (fun () -> board.GridDialog(Some o,true))
                 action "gridSettings" "说明与标号" (fun () -> board.GridDialog(Some o,false))
                 sep()
+                icon "store" "save" "存入我的图库" save
                 icon "delete" "trash" "删除网格" board.Delete
             ]
-        | _ -> shapeProperties board
+        | _ -> shapeProperties board save

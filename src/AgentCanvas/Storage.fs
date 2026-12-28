@@ -58,6 +58,7 @@ type Store(root:string) =
             version INTEGER NOT NULL, snapshot TEXT NOT NULL
           );
           CREATE TABLE IF NOT EXISTS images(hash TEXT PRIMARY KEY, png BLOB NOT NULL);
+          CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY, data TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS canvases(
             id TEXT PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL,
@@ -90,6 +91,17 @@ type Store(root:string) =
             images.Add(key,bitmap)
             fifo.Enqueue key
             bitmap
+
+    member internal _.LibraryData =
+        use cmd = command "SELECT data FROM library ORDER BY rowid" []
+        use rows = cmd.ExecuteReader()
+        [| while rows.Read() do yield rows.GetString(0) |]
+
+    member internal _.PutBook(id:string,data:string) =
+        execute "INSERT INTO library VALUES($id,$data) ON CONFLICT(id) DO UPDATE SET data=$data" ["$id",id;"$data",data]
+
+    member internal _.DeleteBook(id:string) =
+        execute "DELETE FROM library WHERE id=$id" ["$id",id]
 
     member _.GetSetting(key,fallback) =
         use cmd = command "SELECT value FROM settings WHERE key=$key" ["$key",key]

@@ -23,6 +23,8 @@
     <Compile Include="GridDialogs.fs" />
     <Compile Include="Draw.fs" />
     <Compile Include="Templates.fs" />
+    <Compile Include="Shelf.fs" />
+    <Compile Include="LibraryDialogs.fs" />
     <Compile Include="Rendering.fs" />
     <Compile Include="Images.fs" />
     <Compile Include="JsonFields.fs" />

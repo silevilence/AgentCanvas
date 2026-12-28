@@ -14,6 +14,7 @@ open Avalonia.FuncUI.Hosts
 open Avalonia.FuncUI.Types
 
 type Command =
+    | ManageLibrary | SaveSymbol
     | Documents | New | Retry | Pair | Share | Step of redo:bool
     | ToggleLock | ReplaceImage | RemoveImage | InsertImage | CopyImage | CopyDocument
 
@@ -61,7 +62,7 @@ module Shell =
                     if not readOnly then
                         for o in doc.Items do
                             if o.Background then imageActions o.Locked (fun () -> dispatch ToggleLock) (fun () -> dispatch ReplaceImage) (fun () -> dispatch RemoveImage)
-                ]
+                ] (fun () -> dispatch ManageLibrary)
                 Grid.create [
                     Grid.children [
                         ContentControl.create [
@@ -83,7 +84,7 @@ module Shell =
                                 button "undo" "撤销 Ctrl+Z" "undo" "" false false history.CanUndo (fun () -> dispatch (Step false))
                                 button "redo" "重做 Ctrl+Y" "redo" "" false false history.CanRedo (fun () -> dispatch (Step true))
                             ]
-                            if board.Selected.Length>0 || board.Tool="pen" then properties board
+                            if board.Selected.Length>0 || board.Tool="pen" then properties board (fun () -> dispatch SaveSymbol)
                             else
                                 TextBlock.create [
                                     TextBlock.margin (Thickness(0.,0.,0.,32.))
@@ -129,7 +130,8 @@ type MainWindow(root:string) as this =
     let mutable feedback = ""
     let noticeTimer = DispatcherTimer(Interval=TimeSpan.FromSeconds 4.)
     let board = Board(store.Bitmap,(fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()),(fun () -> readOnly))
-    let palette = PaletteState(fun () -> this.Refresh())
+    let shelf = Shelf(store)
+    let palette = PaletteState(shelf,fun () -> this.Refresh())
     let viewing key = not readOnly && doc.Id=key
     let server =
         LocalServer(store,
@@ -179,6 +181,7 @@ type MainWindow(root:string) as this =
             (store :> IDisposable).Dispose())
         this.Refresh()
 
+    member _.Shelf = shelf
     member _.Server = server
     member _.Recent = store.Recent
     member _.Unsaved = unsaved
@@ -285,6 +288,10 @@ type MainWindow(root:string) as this =
         match cmd with
         | Step redo -> this.Step redo
         | Pair -> Connection.settings this store server (fun () -> mcpError <- false; this.Refresh())
+        | ManageLibrary -> LibraryDialogs.manage this shelf
+        | SaveSymbol ->
+            if not readOnly && not board.Busy && board.Selected.Length>0 then
+                LibraryDialogs.saveSelection this shelf board.Selected
         | CopyImage -> Images.preview this store doc retain this.Notify
         | Retry -> this.Retry()
         | _ when unsaved -> this.Retry()

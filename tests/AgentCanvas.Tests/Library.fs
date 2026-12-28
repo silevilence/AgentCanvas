@@ -135,3 +135,91 @@ let T29_sketch_palette_move_split_and_remove_a_stroke () = ui (fun () ->
     search w ""
     Assert.Equal(before,w.Document)
     w.Close())
+
+let storeSelection (w:MainWindow) book category name =
+    click w "store"
+    let form = child w
+    Grids.setText form "bookName" book
+    Grids.setText form "category" category
+    Grids.setText form "symbolName" name
+    click form "saveSymbol"
+    form
+
+let manage (w:MainWindow) button =
+    click w "libraries"
+    let d = child w
+    click d button
+    child w
+
+[<Fact>]
+let T30_save_templates_restart_and_delete_library () = ui (fun () ->
+    let root = newStore()
+    let w = show root
+    Assert.False(exists w "store")
+    for x in [180.;366.] do place w "rect" x 220.
+    drag w (at w 100. 128.) (at w 497. 350.)
+    click w "group"
+    let form = storeSelection w "我的控件" "导航" "双按钮"
+    Assert.False(form.IsVisible)
+    let duplicate = storeSelection w "我的控件" "导航" "双按钮"
+    Assert.True(duplicate.IsVisible)
+    Assert.Contains("重名",(find "error" duplicate :?> TextBlock).Text)
+    duplicate.Close()
+    w.Close()
+    let r = show root
+    let book = Assert.Single r.Shelf.Books
+    let template = Assert.Single book.Entries
+    Assert.Equal("导航",template.Category)
+    Assert.False(template.Shared)
+    r.NewDocument "二次放置"
+    search r "导航"
+    screenshot r "30-private.png"
+    place r template.Key 292. 220.
+    place r template.Key 703. 336.
+    let a,b = r.Document.Items[0],r.Document.Items[1]
+    Assert.NotEqual<string>(a.Children[0].Id,b.Children[0].Id)
+    let loc = at r (a.X+30.) (a.Y+36.)
+    drag r loc (loc+Vector(30.,66.))
+    click r "color1"
+    Assert.Equal(b,r.Document.Items[1])
+    Assert.Equal(template,(Assert.Single r.Shelf.Books).Entries[0])
+    let rename button value =
+        let d = manage r button
+        Grids.setText d "rename" value
+        click d "acceptName"
+    rename ("renameBook_"+book.Key) "改名的图库"
+    rename ("renameSymbol_"+template.Key) "双入口"
+    Assert.Equal("双入口",r.Shelf.Books[0].Entries[0].Name)
+    let cancel = manage r ("deleteBook_"+book.Key)
+    click cancel "cancel"
+    Assert.Equal("改名的图库",r.Shelf.Books[0].Name)
+    let remove = manage r ("deleteBook_"+book.Key)
+    click remove "confirmDelete"
+    Assert.Empty r.Shelf.Books
+    let now = r.Document
+    r.Close()
+    let again = show root
+    Assert.Equal(now,again.Document)
+    Assert.Empty again.Shelf.Books
+    let first = again.Document.Items[0]
+    let p = Images.position again (first.X+20.) (first.Y+15.)
+    drag again p p
+    click again "ungroup"
+    Assert.Equal(3,again.Document.Items.Length)
+    again.Close())
+
+[<Fact>]
+let T30_create_empty_library_and_remove_entry () = ui (fun () ->
+    let w = show (newStore())
+    let create = manage w "newBook"
+    Grids.setText create "rename" "我的画笔"
+    click create "acceptName"
+    Assert.Empty((Assert.Single w.Shelf.Books).Entries)
+    place w "circle" 340. 260.
+    storeSelection w "我的画笔" "基础" "椭圆" |> ignore
+    let entry = Assert.Single w.Shelf.Symbols
+    let deletion = manage w ("deleteSymbol_"+entry.Key)
+    click deletion "confirmDelete"
+    Assert.Empty w.Shelf.Symbols
+    Assert.Single w.Document.Items |> ignore
+    w.Close())

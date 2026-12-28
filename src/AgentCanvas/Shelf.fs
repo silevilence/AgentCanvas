@@ -1,0 +1,86 @@
+namespace AgentCanvas
+
+open System
+open Avalonia
+
+type LibraryBook = { Key:string; Name:string; Entries:Symbol array }
+
+module LibraryNames =
+    let normalized (s:string) =
+        if String.IsNullOrWhiteSpace s || s.Trim().Length>80 then raise(CanvasError "名称和分类长度应为 1 至 80 个字符。")
+        s.Trim()
+
+    let same a b = String.Equals(a,b,StringComparison.OrdinalIgnoreCase)
+
+    let template (items:Item array) =
+        let shape =
+            match items with
+            | [||] -> raise(CanvasError "请先选择要保存的内容。")
+            | [|o|] -> o
+            | _ -> Scene.group items
+        if Scene.depth shape>16 then raise(CanvasError "组合层数不能超过 16。")
+        Scene.clone shape
+        |> Scene.leaves (fun o -> {o with Background=false;Locked=false})
+        |> Scene.at (Point(0.,0.))
+
+open LibraryNames
+
+/// Components are stored as independent templates, never references to canvas history.
+type Shelf(store:Store) =
+    let mutable books = store.LibraryData |> Array.map Storage.decode<LibraryBook>
+    let changed = Event<unit>()
+    let refresh () =
+        books <- store.LibraryData |> Array.map Storage.decode<LibraryBook>
+        changed.Trigger()
+    let byKey key =
+        books |> Array.tryFind (fun b -> b.Key=key)
+        |> Option.defaultWith (fun () -> raise(CanvasError "找不到图库。"))
+    let checkUnique (book:LibraryBook) =
+        if books |> Array.exists (fun b -> b.Key<>book.Key && same b.Name book.Name) then
+            raise(CanvasError "图库重名，请换一个名字。")
+        let seen = Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        for entry in book.Entries do
+            if not (seen.Add entry.Name) then raise(CanvasError "组件重名，请换一个名字。")
+    let save book =
+        checkUnique book
+        store.PutBook(book.Key,Storage.encode book)
+        refresh()
+
+    member _.Books = books
+    member _.Changed = changed.Publish
+    member _.Symbols = books |> Array.collect (fun book -> book.Entries)
+    member _.Bitmap = store.Bitmap
+
+    member _.Create name =
+        let book = {Key=Scene.id();Name=normalized name;Entries=[||]}
+        save book
+        book
+
+    member _.SaveSelection(bookName,category,name,items) =
+        let title = normalized bookName
+        let book =
+            books |> Array.tryFind (fun book -> same book.Name title)
+            |> Option.defaultWith (fun () -> {Key=Scene.id();Name=title;Entries=[||]})
+        let entry =
+            { Key=Scene.id(); Name=normalized name; Category=normalized category
+              Shape=template items; Source="本机自建"; Shared=false }
+        save {book with Entries=Array.append book.Entries [|entry|]}
+        entry
+
+    member _.RenameBook(key,name) = save {byKey key with Name=normalized name}
+
+    member _.UpdateEntry(bookKey,entryKey,change:Symbol->Symbol) =
+        let book = byKey bookKey
+        let index = book.Entries |> Array.findIndex (fun entry -> entry.Key=entryKey)
+        let updated = change book.Entries[index]
+        let validated = {updated with Name=normalized updated.Name;Category=normalized updated.Category}
+        save {book with Entries=Array.updateAt index validated book.Entries}
+
+    member _.DeleteEntry(bookKey,entryKey) =
+        let book = byKey bookKey
+        save {book with Entries=Array.filter (fun e -> e.Key<>entryKey) book.Entries}
+
+    member _.DeleteBook key =
+        let book = byKey key
+        store.DeleteBook book.Key
+        refresh()

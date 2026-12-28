@@ -10,10 +10,12 @@ open Avalonia.FuncUI
 open Avalonia.FuncUI.DSL
 open Avalonia.FuncUI.Types
 
-type PaletteState(changed:unit -> unit) =
+type PaletteState(shelf:Shelf,changed:unit -> unit) =
     let mutable query = ""
     let mutable collapsed = false
     let mutable folded = Set.empty<string>
+    do shelf.Changed.Add changed
+    member _.Shelf = shelf
     member _.Query = query
     member _.Search value =
         let value = if isNull value then "" else value
@@ -100,8 +102,12 @@ module Palette =
             [ for key,name in Widgets.primitives do
                 if (state:PaletteState).Matches ("基础图形 "+name+" "+key) then
                     tile board true key name (fun () -> Scene.shape key) (glyph key ink 23.) :> IView ]
+        let personal =
+            [for book in state.Shelf.Books do
+                 for entry in book.Entries do
+                     {entry with Category=book.Name+" · "+entry.Category}]
         let symbols =
-            Templates.builtins()
+            personal @ Templates.builtins()
             |> List.filter (fun entry -> state.Matches (entry.Category+" "+entry.Name+" "+entry.Key))
             |> List.groupBy (fun entry -> entry.Category)
         ScrollViewer.create [
@@ -124,7 +130,7 @@ module Palette =
             ])
         ] |> View.withKey ("list_"+state.Query)
 
-    let view (board:Board) (state:PaletteState) (background:IView list) =
+    let view (board:Board) (state:PaletteState) (background:IView list) manage =
         Border.create [
             Border.dock Dock.Left
             Border.width (if state.Collapsed then 51. else 236.)
@@ -168,6 +174,15 @@ module Palette =
                             TextBox.text state.Query
                             TextBox.onTextChanged state.Search
                         ] |> View.withKey "search"
+                        Border.create [
+                            Border.dock Dock.Bottom
+                            Border.padding (Thickness(0.,8.,0.,0.))
+                            Border.borderBrush "#E5E8F1"
+                            Border.borderThickness (Thickness(0.,1.,0.,0.))
+                            Border.child (row 6. [
+                                button "libraries" "管理图库" "more" "管理图库" false false true manage
+                            ])
+                        ]
                         yield! background
                         content state board
                     else Border.create []
