@@ -167,3 +167,47 @@ let T06_failed_storage_and_restart () = task {
         Assert.Equal(30.,w.Document.Items[0].X)
         w.Close())
 }
+
+let readId c token = call c "read_canvas" ["canvas_id",token;"output","objects"]
+
+[<Fact>]
+let T20_independent_grants_restart_revocation () = task {
+    let root = newStore()
+    let mutable a,b,d = "","",""
+    do! scenarioAt root (fun w c -> task {
+        let tile = find "tile_rect" w |> center w
+        drag w tile (at w 230. 222.)
+        a <- w.Share()
+        b <- w.ShareEditable()
+        let key = w.Document.Id
+        drag w tile (at w 460. 338.)
+        d <- w.Share()
+        drag w tile (at w 680. 446.)
+        Assert.Equal(3,w.Grants.Length)
+        Assert.Single(w.Grants |> Array.filter (fun g -> g.Editable)) |> ignore
+        for token,access,count in [a,"read",1;b,"edit",3;d,"read",2] do
+            let! r = readId c token
+            good r
+            Assert.Equal(count,(json r).["items"].AsArray().Count)
+            Assert.Equal(access,(json r).["access"].GetValue<string>())
+            for forbidden in [a;b;d;key;w.Server.PairingKey] do Assert.DoesNotContain(forbidden,body r)
+        Assert.True(w.OpenId b)
+        Assert.False(w.IsReadOnly)
+        w.Revoke b
+        Assert.Equal(2,w.Grants.Length)
+        for token in [w.Server.PairingKey;key;b] do
+            let! denied = readId c token
+            rejected denied
+    })
+    do! scenarioAt root (fun w c -> task {
+        let! denied = readId c b
+        rejected denied
+        Assert.False(w.OpenId b)
+        for token in [a;d] do
+            let! r = readId c token
+            good r
+            Assert.True(w.OpenId token)
+            Assert.True(w.IsReadOnly)
+            Assert.Throws<InvalidOperationException>(fun () -> w.ShareEditable() |> ignore) |> ignore
+    })
+}

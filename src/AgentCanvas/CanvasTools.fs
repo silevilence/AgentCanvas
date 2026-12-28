@@ -91,11 +91,11 @@ type CanvasTools(store:Store) =
                   [<Optional; DefaultParameterValue("")>] object_id:string,
                   [<Optional; DefaultParameterValue(1.0)>] scale:float) =
         run (fun () ->
-            let doc = store.Resolve canvas_id |> Option.defaultWith (fun () -> raise(CanvasError "ID 无效或已撤销。"))
+            let doc,editable = store.Resolve canvas_id |> Option.defaultWith (fun () -> raise(CanvasError "ID 无效或已撤销。"))
             let items =
                 if String.IsNullOrEmpty object_id then doc.Items
                 else
                     match doc.Items |> Array.tryFind (fun o -> o.Id=object_id) with
                     | Some o -> [|o|]
                     | None -> raise(CanvasError "找不到指定对象。")
-            ToolResult.render store.Bitmap {doc with Items=items} "read" output scale |> ToolResult.pack)
+            ToolResult.render store.Bitmap {doc with Items=items} (if editable then "edit" else "read") output scale |> ToolResult.pack)

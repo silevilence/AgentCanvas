@@ -200,8 +200,8 @@ type MainWindow(root:string) as this =
     member _.IsReadOnly = readOnly
     member _.OpenId (value:string) =
         match store.Resolve(value.Trim()) with
-        | Some snapshot when not unsaved ->
-            readOnly <- true
+        | Some(snapshot,editable) when not unsaved ->
+            readOnly <- not editable
             doc <- snapshot
             board.Reset()
             board.Fit()
@@ -212,18 +212,30 @@ type MainWindow(root:string) as this =
         if unsaved || readOnly then invalidOp "请先保存原图"
         store.Share doc
 
+    member _.ShareEditable() =
+        if unsaved || readOnly then invalidOp "必须在已保存的原图上发放可编辑 ID。"
+        store.Share(doc,editable=true)
+
+    member _.Grants = if readOnly then [||] else store.Grants doc.Id
+
     member _.Revoke token =
         if not readOnly then store.Revoke(doc.Id,token)
 
     member private _.Sharing() =
-        let copy () =
-            try Dialogs.copyText this "只读 ID · 固定当前版本" (this.Share())
+        let copy editable () =
+            try
+                let label,token =
+                    if editable then "可编辑 ID · 持有者可读写原图",this.ShareEditable()
+                    else "只读 ID · 固定当前版本",this.Share()
+                Dialogs.copyText this label token
             with :? Microsoft.Data.Sqlite.SqliteException -> Dialogs.message this "授权失败" "请检查本机存储。"
         Dialogs.choices this "分享与授权" [
-            "复制只读 ID · 固定当前版本",copy
-            for a in store.Grants doc.Id do
+            "复制只读 ID · 仅本次快照",copy false
+            "复制可编辑 ID · 允许跟随和修改原图",copy true
+            for a in this.Grants do
                 let suffix = a.Token.Substring(a.Token.Length-6)
-                $"撤销只读授权 · …{suffix} · v{a.Version}",(fun () -> this.Revoke a.Token; this.Sharing())
+                let kind = if a.Editable then "可编辑 · 跟随原图" else $"只读 · v{a.Version}"
+                $"撤销有效授权   {kind}   …{suffix}",(fun () -> this.Revoke a.Token; this.Sharing())
         ]
 
     member _.Notify text =

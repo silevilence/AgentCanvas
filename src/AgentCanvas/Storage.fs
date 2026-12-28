@@ -16,7 +16,7 @@ module Storage =
 
 type Recent = { Key:string; Name:string }
 
-type Access = { Token:string; Version:int }
+type Access = { Token:string; Version:int; Editable:bool }
 
 module Secrets =
     let token () = RandomNumberGenerator.GetHexString(48)
@@ -116,11 +116,13 @@ type Store(root:string) =
         """ ["$id",doc.Id; "$title",doc.Title; "$v",doc.Version
              "$time",DateTime.UtcNow.Ticks; "$data",Storage.encode doc]
 
-    member _.Share(doc:Document) =
-        let token = "AC-RO-" + Secrets.token()
+    member _.Share(doc:Document,?editable:bool) =
+        let writable = defaultArg editable false
+        let token = (if writable then "AC-RW-" else "AC-RO-") + Secrets.token()
+        let snapshot = if writable then "" else Storage.encode doc
         execute """INSERT INTO grants(token,canvas,version,snapshot)
                    VALUES($token,$id,$v,$doc)"""
-            ["$token",token; "$id",doc.Id; "$v",doc.Version; "$doc",Storage.encode doc]
+            ["$token",token; "$id",doc.Id; "$v",doc.Version; "$doc",snapshot]
         token
 
     member _.Atomic(f:unit -> 'a) =
@@ -133,16 +135,24 @@ type Store(root:string) =
         finally
             transaction <- null
 
+    /// A non-empty snapshot is frozen. An edit grant reads the committed canvas
+    /// through the same SQL statement, including a fresh revocation check.
     member _.Resolve(token:string) =
-        use cmd = command "SELECT snapshot FROM grants WHERE token=$token" ["$token",token]
-        match cmd.ExecuteScalar() with
-        | null -> None
-        | value -> Some(Storage.decode<Document> value)
+        if String.IsNullOrWhiteSpace token || token.Length<>54 then None
+        else
+            let sql = """
+                SELECT g.snapshot='', CASE WHEN g.snapshot='' THEN c.document ELSE g.snapshot END
+                FROM grants g JOIN canvases c ON g.canvas=c.id WHERE g.token=$token
+            """
+            use cmd = command sql ["$token",token]
+            use row = cmd.ExecuteReader()
+            if row.Read() then Some(Storage.decode<Document> (row.GetString 1),row.GetBoolean 0)
+            else None
 
     member _.Grants(id:string) =
-        use cmd = command "SELECT token,version FROM grants WHERE canvas=$id ORDER BY rowid DESC" ["$id",id]
+        use cmd = command "SELECT token,version,snapshot='' FROM grants WHERE canvas=$id ORDER BY rowid DESC" ["$id",id]
         use rows = cmd.ExecuteReader()
-        [| while rows.Read() do yield {Token=rows.GetString 0; Version=rows.GetInt32 1} |]
+        [| while rows.Read() do yield {Token=rows.GetString 0; Version=rows.GetInt32 1; Editable=rows.GetBoolean 2} |]
 
     member _.Revoke(id:string,token:string) =
         execute "DELETE FROM grants WHERE token=$token AND canvas=$id" ["$token",token;"$id",id]
