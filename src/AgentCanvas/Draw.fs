@@ -1,0 +1,58 @@
+namespace AgentCanvas
+
+open Avalonia
+open Avalonia.Media
+
+module Draw =
+    let brush (s:string) = SolidColorBrush(Color.Parse s)
+
+    let polygon (ctx:DrawingContext) (fill:IBrush) (pen:IPen) (points:Point array) =
+        let geometry = StreamGeometry()
+        do
+            use g = geometry.Open()
+            g.BeginFigure(points[0],true)
+            for i in 1..points.Length-1 do g.LineTo points[i]
+            g.EndFigure true
+        ctx.DrawGeometry(fill,pen,geometry)
+
+    let item (ctx:DrawingContext) (o:Item) =
+        let pen = Pen(brush o.Stroke, o.Weight, lineCap=PenLineCap.Round, lineJoin=PenLineJoin.Round)
+        let fill,r = brush o.Fill,Scene.bounds o
+        let pt u v = Point(o.X+u*o.W,o.Y+v*o.H)
+        let poly pairs = pairs |> Array.map (fun (u,v) -> pt u v) |> polygon ctx fill pen
+        match o.Kind with
+        | "line" | "arrow" | "both" ->
+            for points in Scene.trails o do
+                for i in 1..points.Length-1 do ctx.DrawLine(pen,points[i-1],points[i])
+        | "circle" -> ctx.DrawEllipse(fill,pen,r)
+        | "diamond" -> poly [|0.,0.5;0.5,0.;1.,0.5;0.5,1.|]
+        | "tri" -> poly [|0.,1.;0.5,0.;1.,1.|]
+        | "hex" -> poly [|0.,0.5;0.25,0.;0.75,0.;1.,0.5;0.75,1.;0.25,1.|]
+        | "star" ->
+            poly [| for i in 0..9 do
+                       let a = float i * System.Math.PI/5.
+                       let radius = if i%2=0 then 0.5 else 0.23
+                       0.5+sin a*radius,0.5-cos a*radius |]
+        | "chat" -> poly [|0.,0.;1.,0.;1.,0.75;0.4,0.75;0.12,1.;0.12,0.75;0.,0.75|]
+        | "cylinder" | "cloud" ->
+            let geometry = StreamGeometry()
+            do
+                use g = geometry.Open()
+                if o.Kind="cylinder" then
+                    g.BeginFigure(pt 0. 0.15,true)
+                    g.CubicBezierTo(pt 0. -0.04,pt 1. -0.04,pt 1. 0.15)
+                    g.LineTo(pt 1. 0.85)
+                    g.CubicBezierTo(pt 1. 1.04,pt 0. 1.04,pt 0. 0.85)
+                    g.EndFigure true
+                    for v in [0.15;0.5] do
+                        g.BeginFigure(pt 0. v,false)
+                        g.CubicBezierTo(pt 0. (v+0.19),pt 1. (v+0.19),pt 1. v)
+                        g.EndFigure false
+                else
+                    g.BeginFigure(pt 0.21 1.,true)
+                    g.CubicBezierTo(pt -0.05 1.,pt -0.09 0.42,pt 0.2 0.4)
+                    g.CubicBezierTo(pt 0.24 -0.08,pt 0.68 -0.16,pt 0.78 0.31)
+                    g.CubicBezierTo(pt 1.05 0.3,pt 1.1 1.,pt 0.8 1.)
+                    g.EndFigure true
+            ctx.DrawGeometry(fill,pen,geometry)
+        | _ -> ctx.DrawRectangle(fill,pen,r,5.,5.)

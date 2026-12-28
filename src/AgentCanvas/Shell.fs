@@ -14,40 +14,9 @@ open Avalonia.FuncUI.Types
 
 type Command = Documents | New | Retry | Pair | Share | Step of redo:bool
 
+open Widgets
+
 module Shell =
-    let heading (text:string) (size:float) =
-        TextBlock.create [
-            TextBlock.text text
-            TextBlock.fontSize size
-            TextBlock.fontWeight FontWeight.SemiBold
-            TextBlock.verticalAlignment VerticalAlignment.Center
-        ]
-
-    let action name label invoke =
-        Button.create [
-            Button.name name
-            Button.content (label:string)
-            Button.verticalAlignment VerticalAlignment.Center
-            Button.onClick (fun _ -> invoke())
-        ]
-
-    let floating (x:HorizontalAlignment) (y:VerticalAlignment) (actions:IView list) =
-        Border.create [
-            Border.horizontalAlignment x
-            Border.verticalAlignment y
-            Border.margin (Thickness 20.)
-            Border.cornerRadius 13.
-            Border.background "White"
-            Border.borderBrush "#E7E6EF"
-            Border.borderThickness 1.
-            Border.padding 5.
-            Border.child (StackPanel.create [
-                StackPanel.orientation Orientation.Horizontal
-                StackPanel.spacing 3.
-                StackPanel.children actions
-            ])
-        ]
-
     let view (doc:Document) (board:Board) unsaved (mcp:string) readOnly (history:History) dispatch : IView =
         DockPanel.create [
             DockPanel.background "White"
@@ -58,37 +27,31 @@ module Shell =
                     Border.borderThickness (Thickness(0.,0.,0.,1.))
                     Border.height 64.
                     Border.padding (Thickness(20.,0.))
-                    Border.child (StackPanel.create [
-                        StackPanel.orientation Orientation.Horizontal
-                        StackPanel.spacing 30.
-                        StackPanel.children [
-                            heading "AgentCanvas" 20.
-                            action "documents" (doc.Title + "  ⌄") (fun () -> dispatch Documents)
-                            action "new" "＋" (fun () -> dispatch New)
-                            action "mcp" mcp (fun () -> dispatch Pair)
-                            if readOnly then heading "只读快照" 14.
-                            else action "share" "复制 ID" (fun () -> dispatch Share)
-                            if unsaved then action "retry" "未保存 · 重试" (fun () -> dispatch Retry)
+                    Border.child (DockPanel.create [
+                        DockPanel.children [
+                            StackPanel.create [
+                                StackPanel.dock Dock.Right
+                                StackPanel.orientation Orientation.Horizontal
+                                StackPanel.spacing 8.
+                                StackPanel.children [
+                                    if unsaved then action "retry" "未保存 · 重试" (fun () -> dispatch Retry)
+                                    button "mcp" mcp "spark" mcp false false true (fun () -> dispatch Pair)
+                                    sep()
+                                    if readOnly then heading "只读快照" 14.
+                                    else button "share" "分享与授权" "share" "复制 ID" false true true (fun () -> dispatch Share)
+                                ]
+                            ]
+                            row 8. [
+                                glyph "logo" violet 32.
+                                heading "AgentCanvas" 20.
+                                sep()
+                                action "documents" (doc.Title + "  ⌄") (fun () -> dispatch Documents)
+                                icon "new" "plus" "新建画布" (fun () -> dispatch New)
+                            ]
                         ]
                     ])
                 ]
-                StackPanel.create [
-                    StackPanel.dock Dock.Left
-                    StackPanel.width 212.
-                    StackPanel.spacing 14.
-                    StackPanel.margin (Thickness 12.)
-                    StackPanel.children [
-                        heading "图形库" 16.
-                        Border.create [
-                            Border.name "tile_rect"
-                            Border.background "#F6F6FA"
-                            Border.cornerRadius 8.
-                            Border.padding 12.
-                            Border.onPointerPressed (fun e -> board.BeginPlace(Scene.rectangle 0. 0.,e))
-                            Border.child (heading "矩形" 14.)
-                        ]
-                    ]
-                ]
+                palette board
                 Grid.create [
                     Grid.children [
                         ContentControl.create [
@@ -98,21 +61,29 @@ module Shell =
                         ]
                         let scale z = board.ZoomAt(z,Rect(board.Bounds.Size).Center)
                         floating HorizontalAlignment.Right VerticalAlignment.Bottom [
-                            action "less" "−" (fun () -> scale (board.Zoom / 1.2))
+                            icon "less" "minus" "缩小" (fun () -> scale (board.Zoom / 1.2))
                             action "zoom" (sprintf "%.0f%%" (board.Zoom*100.)) (fun () -> scale 1.)
-                            action "more" "＋" (fun () -> scale (board.Zoom * 1.2))
-                            action "fit" "适应" board.Fit
+                            icon "more" "plus" "放大" (fun () -> scale (board.Zoom * 1.2))
+                            sep()
+                            icon "fit" "fit" "适应内容 F" board.Fit
                         ]
                         if not readOnly then
+                            toolbar board
                             floating HorizontalAlignment.Left VerticalAlignment.Bottom [
-                                for redo in [false;true] do
-                                    Button.create [
-                                        Button.name (if redo then "redo" else "undo")
-                                        Button.content (if redo then "重做" else "撤销")
-                                        Button.isEnabled (if redo then history.CanRedo else history.CanUndo)
-                                        Button.onClick (fun _ -> dispatch (Step redo))
-                                    ]
+                                button "undo" "撤销 Ctrl+Z" "undo" "" false false history.CanUndo (fun () -> dispatch (Step false))
+                                button "redo" "重做 Ctrl+Y" "redo" "" false false history.CanRedo (fun () -> dispatch (Step true))
                             ]
+                            if board.Selected.Length>0 then properties board
+                            else
+                                TextBlock.create [
+                                    TextBlock.margin (Thickness(0.,0.,0.,32.))
+                                    TextBlock.verticalAlignment VerticalAlignment.Bottom
+                                    TextBlock.horizontalAlignment HorizontalAlignment.Center
+                                    TextBlock.foreground "#73798F"
+                                    TextBlock.fontSize 12.
+                                    TextBlock.isHitTestVisible false
+                                    TextBlock.text "拖放图形        空格拖动画布        滚轮缩放"
+                                ]
                     ]
                 ]
             ]

@@ -4,6 +4,9 @@ open System
 open Avalonia
 open Avalonia.Media
 
+/// Coordinates are relative to an item's top left, in canvas units.
+type Vertex = { U: float; V: float }
+
 type Item =
     { Id: string
       Kind: string
@@ -13,7 +16,8 @@ type Item =
       H: float
       Stroke: string
       Fill: string
-      Weight: float }
+      Weight: float
+      Points: Vertex array }
 
 type Document =
     { Id: string
@@ -26,9 +30,102 @@ module Scene =
     let empty title = { Id = id(); Title = title; Version = 1; Items = [||] }
     let rectangle x y =
         { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.
-          Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2. }
+          Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Points = [||] }
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
     let move dx dy (o:Item) = { o with X=o.X+dx; Y=o.Y+dy }
+    let at (p:Point) (o:Item) = move (p.X-o.X) (p.Y-o.Y) o
+    let centered (p:Point) (o:Item) = at (Point(p.X-o.W/2.,p.Y-o.H/2.)) o
+    let isSegment (o:Item) = o.Kind="arrow" || o.Kind="line" || o.Kind="both"
+
+    let vertices (o:Item) = o.Points |> Array.map (fun v -> Point(o.X+v.U,o.Y+v.V))
+
+    let path (points:Point array) (o:Item) =
+        let xs,ys = points |> Array.map (fun p -> p.X,p.Y) |> Array.unzip
+        let x,y = Array.min xs,Array.min ys
+        { o with X=x; Y=y; W=Array.max xs-x; H=Array.max ys-y
+                 Points=points |> Array.map (fun p -> { U=p.X-x; V=p.Y-y }) }
+
+    let shape kind =
+        let o = { rectangle 0. 0. with Kind=kind }
+        if isSegment o then
+            path [| Point(0.,60.);Point(124.,0.) |] o
+        elif kind="star" || kind="diamond" then { o with W=98.; H=98. }
+        else o
+
+    let handles (o:Item) =
+        if isSegment o then vertices o
+        else
+            let r = bounds o
+            [|r.TopLeft;r.TopRight;r.BottomRight;r.BottomLeft|]
+
+    let distance (a:Point) (b:Point) = Vector(a.X-b.X,a.Y-b.Y).Length
+
+    let resize (r:Rect) (o:Item) =
+        let sx = if o.W=0. then 1. else r.Width/o.W
+        let sy = if o.H=0. then 1. else r.Height/o.H
+        { o with X=r.X; Y=r.Y; W=r.Width; H=r.Height
+                 Points=Array.map (fun v -> { U=v.U*sx; V=v.V*sy }) o.Points }
+
+    let adjust index (p:Point) (o:Item) =
+        if isSegment o then
+            let ends = vertices o
+            if distance p ends[1-index] < 3. then o
+            else
+                ends[index] <- p
+                path ends o
+        else
+            let anchor = (handles o)[(index + 2) % 4]
+            let left,top = index=0 || index=3,index<2
+            let w = max 6. (if left then anchor.X-p.X else p.X-anchor.X)
+            let h = max 6. (if top then anchor.Y-p.Y else p.Y-anchor.Y)
+            let x = if left then anchor.X-w else anchor.X
+            let y = if top then anchor.Y-h else anchor.Y
+            resize (Rect(x,y,w,h)) o
+
+    let near tolerance (p:Point) (a:Point) (b:Point) =
+        let dx,dy = b.X-a.X,b.Y-a.Y
+        let t = ((p.X-a.X)*dx+(p.Y-a.Y)*dy)/max 0.000001 (dx*dx+dy*dy) |> max 0. |> min 1.
+        distance p (Point(a.X+t*dx,a.Y+t*dy)) <= tolerance
+
+    let arrowHead (tip:Point) (tail:Point) weight =
+        let a = atan2 (tip.Y-tail.Y) (tip.X-tail.X)
+        let len = min (distance tip tail * 0.55) (10. + 2.*weight)
+        let side angle = Point(tip.X-len*cos angle,tip.Y-len*sin angle)
+        [| side (a-0.5); tip; side (a+0.5) |]
+
+    let trails (o:Item) = seq {
+        let points = vertices o
+        yield points
+        if o.Kind="arrow" || o.Kind="both" then
+            yield arrowHead (Array.last points) points[points.Length-2] o.Weight
+        if o.Kind="both" then yield arrowHead points[0] points[1] o.Weight
+    }
+
+    let hit zoom (p:Point) (o:Item) =
+        let t = 5./zoom+o.Weight/2.
+        let r = bounds o
+        if o.Points.Length>0 then
+            trails o |> Seq.exists (fun ps ->
+                if ps.Length=1 then distance p ps[0]<=t
+                else ps |> Array.pairwise |> Array.exists (fun (a,b) -> near t p a b))
+        elif not ((r.Inflate t).Contains p) then false
+        else
+            let x,y = abs(p.X-r.Center.X),abs(p.Y-r.Center.Y)
+            let includes margin =
+                let a,b = r.Width/2.+margin,r.Height/2.+margin
+                if a<=0. || b<=0. then false
+                elif o.Kind="circle" then (x/a)**2. + (y/b)**2. <= 1.
+                elif o.Kind="diamond" then x/a + y/b <= 1.
+                else x<=a && y<=b
+            includes t && ((Color.Parse o.Fill).A>0uy || not(includes -t))
+
+    let inkBounds (o:Item) =
+        let r = bounds o
+        let visual =
+            if isSegment o then
+                trails o |> Seq.concat |> Seq.fold (fun (area:Rect) p -> area.Union(Rect(p,Size(0.001,0.001)))) r
+            else r
+        visual.Inflate(o.Weight/2.)
 
 /// One immutable scene per completed gesture. Panning and selection never enter history.
 type History() =
@@ -53,9 +150,3 @@ type History() =
 
     member _.CanUndo = not past.IsEmpty
     member _.CanRedo = not future.IsEmpty
-
-module Draw =
-    let brush (s:string) = SolidColorBrush(Color.Parse s)
-    let item (ctx:DrawingContext) (o:Item) =
-        let pen = Pen(brush o.Stroke, o.Weight)
-        ctx.DrawRectangle(brush o.Fill,pen,Scene.bounds o,5.,5.)

@@ -6,14 +6,19 @@ open Avalonia.Input
 open Avalonia.Media
 
 type private Gesture =
-    | Placing of Item
-    | Moving of Point * Item
+    | Placing of Point * Item
+    | Drawing of Point * Item
+    | Moving of Point
+    | Sizing of Item * int
     | Pan of Point * Vector
 
 type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> unit, isReadOnly:unit -> bool) as this =
     inherit Control(Name="Board", Focusable=true, ClipToBounds=true)
 
-    let mutable selection : string option = None
+    static let hand = lazy(new Cursor(StandardCursorType.Hand))
+    static let cross = lazy(new Cursor(StandardCursorType.Cross))
+    let mutable selection = Set.empty<string>
+    let mutable tool = "select"
     let mutable gesture = None
     let mutable cursor = Point()
     let mutable zoom = 1.
@@ -22,24 +27,58 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     let world (p:Point) = Point((p.X-pan.X)/zoom,(p.Y-pan.Y)/zoom)
     let dot = Draw.brush "#D6D8E4"
     let bg = Draw.brush "#FAFAFD"
-    let border = Pen(Draw.brush "#6746E9",1.5)
+    let purple = Draw.brush "#6746E9"
     let visible (p:Point) = Rect(this.Bounds.Size).Contains(this.OnScreen p)
-    let positioned (p:Point) (o:Item) = { o with X=p.X-o.W/2.; Y=p.Y-o.H/2. }
-    let offset (p:Point) (o:Item) = Scene.move (cursor.X-p.X) (cursor.Y-p.Y) o
+    let selected (o:Item) = selection.Contains o.Id
+    let preview (o:Item) =
+        match gesture with
+        | Some(Moving p) when selected o -> Scene.move (cursor.X-p.X) (cursor.Y-p.Y) o
+        | Some(Sizing(t,i)) when t.Id=o.Id -> Scene.adjust i cursor o
+        | _ -> o
+    let drawn (p:Point) (o:Item) =
+        if Scene.distance p cursor * zoom < 4. then Scene.centered p o
+        elif Scene.isSegment o then Scene.path [| p;cursor |] o
+        else
+            let x,y = min p.X cursor.X,min p.Y cursor.Y
+            Scene.resize (Rect(x,y,max 6. (abs(p.X-cursor.X)),max 6. (abs(p.Y-cursor.Y)))) o
     let stop () =
         gesture <- None
         this.InvalidateVisual()
-    let select value =
-        selection <- value
+    let select ids =
+        selection <- ids
         this.InvalidateVisual()
         refresh()
-    let add o =
+    let add (o:Item) =
+        tool <- "select"
+        this.Cursor <- Cursor.Default
         commit (Array.append (getDoc()).Items [|o|])
-        select (Some o.Id)
+        select (Set.singleton o.Id)
+    let change f =
+        let old = (getDoc()).Items
+        let updated = old |> Array.map (fun o -> if selected o then f o else o)
+        if old<>updated && not(isReadOnly()) then commit updated
+    let handle (p:Point) =
+        match this.Selected with
+        | [|o|] ->
+            Scene.handles o
+            |> Array.tryFindIndex (fun q -> Scene.distance p q * zoom <= 7.)
+            |> Option.map (fun i -> Sizing(o,i))
+        | _ -> None
 
-    member _.Reset() =
+    member _.Selected = (getDoc()).Items |> Array.filter selected
+    member _.Tool = tool
+    member _.SetTool value =
         stop()
-        select None
+        tool <- if isReadOnly() && value<>"hand" then "select" else value
+        this.Cursor <- if tool="hand" then hand.Value elif tool="select" then Cursor.Default else cross.Value
+        this.Focus() |> ignore
+        select Set.empty
+
+    member _.Style fn =
+        change fn
+        this.Focus() |> ignore
+
+    member _.Reset() = this.SetTool "select"
 
     member _.Zoom = zoom
     member _.OnScreen(p:Point) : Point = Point(p.X*zoom+pan.X,p.Y*zoom+pan.Y)
@@ -66,36 +105,42 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         refresh()
 
     member _.BeginPlace(o:Item,e:PointerPressedEventArgs) =
-        this.Focus() |> ignore
-        cursor <- world (e.GetPosition this)
-        if not (isReadOnly()) then gesture <- Some(Placing o)
-        e.Pointer.Capture this
-        e.Handled <- true
+        if not (isReadOnly()) && (e.GetCurrentPoint this).Properties.IsLeftButtonPressed then
+            this.Focus() |> ignore
+            cursor <- world (e.GetPosition this)
+            gesture <- Some(Placing(cursor,o))
+            e.Pointer.Capture this
+            e.Handled <- true
 
     member _.Delete() =
-        match selection with
-        | Some id when not (isReadOnly()) ->
-            commit ((getDoc()).Items |> Array.filter (fun o -> o.Id<>id))
-            select None
-        | _ -> ()
+        if not selection.IsEmpty && not (isReadOnly()) && gesture.IsNone then
+            commit ((getDoc()).Items |> Array.filter (selected >> not))
+            select Set.empty
+            this.Focus() |> ignore
 
     override _.OnPointerPressed e =
         let pointer = e.GetCurrentPoint this
-        if space || pointer.Properties.IsMiddleButtonPressed then
+        this.Focus() |> ignore
+        if space || tool="hand" || pointer.Properties.IsMiddleButtonPressed then
             gesture <- Some(Pan(pointer.Position,pan))
-            e.Pointer.Capture this
-            e.Handled <- true
         elif pointer.Properties.IsLeftButtonPressed then
-            this.Focus() |> ignore
             let p = world pointer.Position
             cursor <- p
-            match (getDoc()).Items |> Array.tryFindBack (fun o -> (Scene.bounds o).Contains p) with
-            | Some o ->
-                select (Some o.Id)
-                if not (isReadOnly()) then gesture <- Some(Moving(p,o))
-                e.Pointer.Capture this
-            | None -> select None
-            e.Handled <- true
+            if tool<>"select" && not (isReadOnly()) then
+                gesture <- Some(Drawing(p,Scene.shape tool))
+            else
+                match handle p with
+                | Some g when not(isReadOnly()) -> gesture <- Some g
+                | _ ->
+                    match (getDoc()).Items |> Array.tryFindBack (Scene.hit zoom p) with
+                    | Some o ->
+                        select (Set.singleton o.Id)
+                        if not (isReadOnly()) then gesture <- Some(Moving p)
+                    | None -> select Set.empty
+        if gesture.IsSome then
+            e.Pointer.Capture this
+            this.InvalidateVisual()
+        e.Handled <- true
 
     override _.OnPointerMoved e =
         if gesture.IsSome then
@@ -113,12 +158,16 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     override _.OnPointerReleased e =
         cursor <- world (e.GetPosition this)
         let active = gesture
+        match active with
+        | Some(Moving _) | Some(Sizing _) -> change preview
+        | _ -> ()
         stop()
         e.Pointer.Capture null
         match active with
-        | Some(Placing o) when visible cursor -> add (positioned cursor o)
-        | Some(Moving(p,o)) when cursor<>p ->
-            commit ((getDoc()).Items |> Array.map (fun a -> if a.Id=o.Id then offset p o else a))
+        | Some(Placing(_,o)) when visible cursor -> add (Scene.centered cursor o)
+        | Some(Placing(start,o)) when Scene.distance start cursor * zoom < 4. ->
+            add (Scene.centered (world (Rect(this.Bounds.Size).Center)) o)
+        | Some(Drawing(p,o)) -> add (drawn p o)
         | _ -> ()
 
     override _.OnPointerCaptureLost _ = stop()
@@ -132,9 +181,15 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
 
     override _.OnKeyDown e =
         match e.Key with
+        | Key.Escape -> this.Reset()
+        | _ when e.KeyModifiers.HasFlag KeyModifiers.Control -> ()
         | Key.Space -> space <- true
         | Key.F -> this.Fit()
-        | Key.Escape -> this.Reset()
+        | Key.V -> this.SetTool "select"
+        | Key.H -> this.SetTool "hand"
+        | Key.R -> this.SetTool "rect"
+        | Key.O -> this.SetTool "circle"
+        | Key.A -> this.SetTool "arrow"
         | Key.Delete | Key.Back -> this.Delete()
         | _ -> ()
 
@@ -145,14 +200,16 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
             for y in pan.Y % 20. .. 20. .. size.Height do
                 ctx.DrawEllipse(dot,null,Point(x,y),0.9,0.9)
         use _view = ctx.PushTransform(Matrix.CreateScale(zoom,zoom) * Matrix.CreateTranslation(pan))
-        for a in (getDoc()).Items do
-            let o =
-                match gesture with
-                | Some(Moving(p,t)) when t.Id=a.Id -> offset p t
-                | _ -> a
-            Draw.item ctx o
-            if Some o.Id=selection then
-                ctx.DrawRectangle(null,border,(Scene.bounds o).Inflate 4.)
+        let border = Pen(purple,1.5/zoom)
+        for o in (getDoc()).Items do Draw.item ctx (preview o)
+        for item in this.Selected do
+            let o = preview item
+            if not(Scene.isSegment o) || isReadOnly() then
+                ctx.DrawRectangle(null,border,(Scene.bounds o).Inflate(2./zoom))
+            if selection.Count=1 && not(isReadOnly()) then
+                for p in Scene.handles o do
+                    ctx.DrawEllipse(Brushes.White,border,p,4.5/zoom,4.5/zoom)
         match gesture with
-        | Some(Placing o) when visible cursor -> Draw.item ctx (positioned cursor o)
+        | Some(Placing(_,o)) when visible cursor -> Draw.item ctx (Scene.centered cursor o)
+        | Some(Drawing(p,o)) -> Draw.item ctx (drawn p o)
         | _ -> ()

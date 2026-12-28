@@ -13,7 +13,7 @@ module Rendering =
         if items.Length=0 then Rect(0.,0.,1.,1.)
         else
             items
-            |> Array.map (fun o -> (Scene.bounds o).Inflate(o.Weight/2.))
+            |> Array.map Scene.inkBounds
             |> Array.reduce (fun a b -> a.Union(b))
 
     let size (r:Rect) scale =

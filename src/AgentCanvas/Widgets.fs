@@ -1,0 +1,179 @@
+namespace AgentCanvas
+
+open Avalonia
+open Avalonia.Controls
+open Avalonia.Layout
+open Avalonia.Media
+open Avalonia.FuncUI.DSL
+open Avalonia.FuncUI.Types
+
+module Widgets =
+    let ink = "#25283C"
+    let violet = "#6345EC"
+    let pale = "#F0EBFF"
+
+    let heading (text:string) (size:float) =
+        TextBlock.create [
+            TextBlock.text text
+            TextBlock.fontSize size
+            TextBlock.fontWeight FontWeight.SemiBold
+            TextBlock.verticalAlignment VerticalAlignment.Center
+        ]
+
+    let glyph key color size =
+        ContentControl.create [
+            ContentControl.verticalAlignment VerticalAlignment.Center
+            ContentControl.content (Glyph(key,color,size) :> obj)
+        ]
+
+    let row spacing (actions:IView list) =
+        StackPanel.create [
+            StackPanel.orientation Orientation.Horizontal
+            StackPanel.spacing (spacing:float)
+            StackPanel.children actions
+        ]
+
+    let button name (tooltip:string) key (label:string) active primary enabled invoke =
+        let color = if primary then "#FFFFFF" elif active then violet else ink
+        let bg = if primary then violet elif active then pale else "Transparent"
+        Button.create [
+            Button.name name
+            Button.tip tooltip
+            Button.padding (Thickness((if label="" then 7. else 10.),4.))
+            Button.minWidth 34.
+            Button.height 36.
+            Button.cornerRadius 8.
+            Button.verticalAlignment VerticalAlignment.Center
+            Button.horizontalContentAlignment HorizontalAlignment.Center
+            Button.verticalContentAlignment VerticalAlignment.Center
+            Button.foreground color
+            Button.background bg
+            Button.borderBrush (if key="copy" then "#DCE0ED" else "Transparent")
+            Button.content (row 7. [
+                if key<>"" then glyph key color 20.
+                if label<>"" then
+                    TextBlock.create [
+                        TextBlock.text label
+                        TextBlock.maxWidth 196.
+                        TextBlock.textTrimming TextTrimming.CharacterEllipsis
+                        TextBlock.verticalAlignment VerticalAlignment.Center
+                    ]
+            ])
+            Button.isEnabled enabled
+            Button.onClick (fun _ -> invoke())
+        ]
+
+    let action name label invoke = button name label "" label false false true invoke
+    let icon name key hint invoke = button name hint key "" false false true invoke
+
+    let sep () =
+        Border.create [
+            Border.margin (Thickness(6.,0.))
+            Border.background "#E5E6F0"
+            Border.width 1.
+            Border.height 20.
+        ]
+
+    let floating (x:HorizontalAlignment) (y:VerticalAlignment) (actions:IView list) =
+        Border.create [
+            Border.horizontalAlignment x
+            Border.verticalAlignment y
+            Border.margin (Thickness 19.)
+            Border.cornerRadius 14.
+            Border.background "White"
+            Border.borderBrush "#E7E6EF"
+            Border.borderThickness 1.
+            Border.boxShadow (BoxShadow.Parse "0 4 14 0 #100F1740")
+            Border.padding 5.
+            Border.child (row 3. actions)
+        ]
+
+    let primitives =
+        [ "rect","矩形"; "circle","椭圆"; "diamond","菱形"; "tri","三角形"
+          "line","直线"; "arrow","箭头"; "both","双向箭头"; "star","星形"
+          "hex","六边形"; "cylinder","数据库"; "cloud","云"; "chat","对话框" ]
+
+    let palette (board:Board) =
+        Border.create [
+            Border.dock Dock.Left
+            Border.width 236.
+            Border.padding (Thickness(16.,20.))
+            Border.borderBrush "#E6E7ED"
+            Border.borderThickness (Thickness(0.,0.,1.,0.))
+            Border.child (StackPanel.create [
+                StackPanel.spacing 15.
+                StackPanel.children [
+                    heading "图形库" 16.
+                    heading "基础图形" 13.
+                    WrapPanel.create [
+                        WrapPanel.children [
+                            for key,label in primitives do
+                                Border.create [
+                                    Border.name ("tile_"+key)
+                                    Border.tip (label + " · 拖到画布或点击放入中心")
+                                    Border.width 45.
+                                    Border.height 42.
+                                    Border.margin (Thickness(0.,0.,5.,7.))
+                                    Border.background "#F6F7FA"
+                                    Border.cornerRadius 8.
+                                    Border.onPointerPressed (fun e -> board.BeginPlace(Scene.shape key,e))
+                                    Border.child (Grid.create [
+                                        Grid.horizontalAlignment HorizontalAlignment.Center
+                                        Grid.children [glyph key ink 23.]
+                                    ])
+                                ]
+                        ]
+                    ]
+                ]
+            ])
+        ]
+
+    let toolbar (board:Board) =
+        floating HorizontalAlignment.Center VerticalAlignment.Top [
+            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A"] do
+                if key="rect" then sep()
+                button ("tool_"+key) tip key "" (board.Tool=key) false true (fun () -> board.SetTool key)
+        ]
+
+    let colors = [|"#292A3A";violet;"#407CEF";"#11A586";"#F3AE30";"#EF525E"|]
+
+    let properties (board:Board) =
+        let first = board.Selected[0]
+        let changeWeight d = board.Style(fun o -> { o with Weight=max 1. (min 32. (o.Weight+d)) })
+        floating HorizontalAlignment.Center VerticalAlignment.Bottom [
+            for i,c in colors |> Array.indexed do
+                Button.create [
+                    Button.name ("color"+string i)
+                    Button.tip "线条颜色"
+                    Button.width 27.
+                    Button.height 29.
+                    Button.verticalAlignment VerticalAlignment.Center
+                    Button.padding (Thickness 3.)
+                    Button.background "Transparent"
+                    Button.borderBrush (if first.Stroke=c then c else "Transparent")
+                    Button.cornerRadius 14.
+                    Button.content (Border.create [
+                        Border.width 18.
+                        Border.height 18.
+                        Border.cornerRadius 9.
+                        Border.background c
+                    ])
+                    Button.onClick (fun _ -> board.Style(fun o -> {o with Stroke=c}))
+                ]
+            if not (Scene.isSegment first) then
+                icon "fill" "paint" "填充 · 浅色／实色／透明／白色" (fun () ->
+                    board.Style(fun o ->
+                        let soft = "#38"+o.Stroke.TrimStart('#')
+                        let f =
+                            if o.Fill="#FFFFFF" && soft.Length=9 then soft
+                            elif o.Fill=o.Stroke then "#00000000"
+                            elif o.Fill="#00000000" then "#FFFFFF"
+                            else o.Stroke
+                        {o with Fill=f}))
+            sep()
+            icon "thinner" "minus" "线条变细" (fun () -> changeWeight -1.)
+            heading (sprintf "%g" first.Weight) 13.
+            icon "thicker" "plus" "线条加粗" (fun () -> changeWeight 1.)
+            sep()
+            icon "delete" "trash" "删除 Delete" board.Delete
+        ]

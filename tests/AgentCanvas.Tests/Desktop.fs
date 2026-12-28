@@ -219,3 +219,72 @@ let T09_zoom_anchor_pan_hit_test () = ui (fun () ->
     drag w tile (at w 420. 280.)
     Assert.Single(w.Document.Items) |> ignore
     w.Close())
+
+let click (w:Window) name =
+    let p = find name w |> center w
+    drag w p p
+let screenshot (w:Window) name =
+    pump()
+    use capture = w.CaptureRenderedFrame()
+    evidence name (Rendering.png capture)
+
+[<Fact>]
+let T10_shapes_style_handles () = ui (fun () ->
+    let w = show (newStore())
+    for i,k in Array.indexed [|"rect";"circle";"diamond";"line";"arrow"|] do
+        let loc = at w (118. + float i*165.) 230.
+        drag w (find ("tile_"+k) w |> center w) loc
+        Assert.Equal(k,w.Document.Items[i].Kind)
+    screenshot w "10-before.png"
+    let first = w.Document.Items[0]
+    let corner = at w (first.X+first.W) (first.Y+first.H)
+    drag w (at w (first.X+15.) (first.Y+30.)) (at w (first.X+15.) (first.Y+30.))
+    drag w corner (corner+Vector(26.,40.))
+    Assert.Equal(first.W+26.,w.Document.Items[0].W, 2)
+    click w "color1"
+    click w "fill"
+    click w "thicker"
+    Assert.NotEqual<string>(first.Fill,w.Document.Items[0].Fill)
+    Assert.NotEqual<string>(first.Stroke,w.Document.Items[0].Stroke)
+    Assert.True(w.Document.Items[0].Weight>first.Weight)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal(first.Weight,w.Document.Items[0].Weight)
+    let a = w.Document.Items[4]
+    let mid = at w (a.X+a.W/2.) (a.Y+a.H/2.)
+    drag w mid mid
+    let tip = at w (a.X+a.W) a.Y
+    drag w tip (tip+Vector(-30.,20.))
+    Assert.NotEqual(a.W,w.Document.Items[4].W)
+    screenshot w "10-after.png"
+    let prev = w.Document
+    w.MouseDown(tip+Vector(-30.,20.),MouseButton.Left)
+    w.MouseMove (at w 80. 80.)
+    press w Key.Escape RawInputModifiers.None
+    w.MouseUp(at w 80. 80.,MouseButton.Left)
+    Assert.Equal(prev,w.Document)
+    w.Close())
+
+[<Fact>]
+let T10_all_independent_and_degenerate_sizes () = ui (fun () ->
+    let w = show (newStore())
+    for kind in ["rect";"circle";"diamond";"line";"arrow"] do
+        let mid = at w 425. 237.
+        drag w (find ("tile_"+kind) w |> center w) mid
+        drag w mid (mid+Vector(30.,10.))
+        let current = Assert.Single w.Document.Items
+        Assert.Equal(455.,current.X+current.W/2.,2)
+        let a,b =
+            if kind="line" || kind="arrow" then at w current.X (current.Y+current.H),at w (current.X+current.W) current.Y
+            else at w current.X current.Y,at w (current.X+current.W) (current.Y+current.H)
+        drag w a b
+        let tiny = Assert.Single w.Document.Items
+        Assert.True(tiny.W>=6. && tiny.H>=6.)
+        if kind="line" || kind="arrow" then
+            drag w a (b+Vector(40.,30.))
+            let line = w.Document.Items[0]
+            Assert.Equal(40.,line.W,2)
+            Assert.Equal(0.,line.Points[1].U,2)
+            Assert.Equal(40.,line.Points[0].U,2)
+        press w Key.Delete RawInputModifiers.None
+        Assert.Empty w.Document.Items
+    w.Close())
