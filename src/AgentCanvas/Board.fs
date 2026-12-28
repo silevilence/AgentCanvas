@@ -114,7 +114,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         if tool="pen" && selection.IsEmpty then
             penStyle <- fn penStyle
             refresh()
-        else change fn
+        else change (Scene.leaves fn)
         this.Focus() |> ignore
 
     member _.Reset() = this.SetTool "select"
@@ -163,6 +163,25 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
                     let updated = Draw.withText text o
                     if isNew then add updated else change (fun a -> if a.Id=o.Id then updated else a)
                 this.Focus() |> ignore)
+
+    member _.Group(split:bool) =
+        if not (isReadOnly() || this.Busy) then
+            let items = (getDoc()).Items
+            let picked = this.Selected
+            if split then
+                match picked with
+                | [|g|] when g.Kind="group" ->
+                    commit (items |> Array.collect (fun o -> if selected o then o.Children else [|o|]))
+                    select (g.Children |> Array.map (fun o -> o.Id) |> Set.ofArray)
+                | _ -> ()
+            elif picked.Length>=2 && Array.forall (fun o -> Scene.depth o<16) picked then
+                let group = Scene.group picked
+                let last = Array.last picked
+                commit [| for o in items do
+                              if o.Id=last.Id then group
+                              elif not(selected o) then o |]
+                select (Set.singleton group.Id)
+            this.Focus() |> ignore
 
     member _.Delete() =
         if not selection.IsEmpty && not (isReadOnly()) && gesture.IsNone then
@@ -253,6 +272,9 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     override _.OnKeyDown e =
         match e.Key with
         | Key.Escape -> this.Reset()
+        | Key.G when e.KeyModifiers.HasFlag KeyModifiers.Control ->
+            this.Group(e.KeyModifiers.HasFlag KeyModifiers.Shift)
+            e.Handled <- true
         | Key.A when e.KeyModifiers.HasFlag KeyModifiers.Control ->
             tool <- "select"
             select ((getDoc()).Items |> Array.map (fun o -> o.Id) |> Set.ofArray)

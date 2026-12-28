@@ -467,3 +467,51 @@ let T14_edges_center_snap_bypass () = ui (fun () ->
         Assert.Equal(230.,w.Document.Items[2].X,3)
         Assert.Equal(3,w.Document.Items.Length)
     w.Close())
+
+[<Fact>]
+let T15_group_scale_split_history () = ui (fun () ->
+    let w = show (newStore())
+    let p x y = at w x y
+    let tile = find "tile_rect" w |> center w
+    for x,y in [245.,215.;302.,245.;760.,238.] do drag w tile (p x y)
+    let a,b,c = w.Document.Items[0],w.Document.Items[1],w.Document.Items[2]
+    let original = w.Document
+    press w Key.G RawInputModifiers.Control
+    Assert.Equal(original,w.Document)
+    drag w (p 120. 120.) (p 400. 350.)
+    click w "group"
+    let items = w.Document.Items
+    Assert.Equal(2,items.Length)
+    Assert.Equal(c,items[1])
+    Assert.Equal("group",items[0].Kind)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal<Item array>(original.Items,w.Document.Items)
+    press w Key.Y RawInputModifiers.Control
+    drag w (p 190. 200.) (p 220. 240.)
+    let moved = w.Document.Items
+    Assert.Equal(a.X+30.,moved[0].X,2)
+    let g = moved[0]
+    let corner = p (g.X+g.W) (g.Y+g.H)
+    drag w corner (corner+Vector(g.W,g.H))
+    let scaled = w.Document.Items
+    Assert.Equal(2.*g.W,scaled[0].W,2)
+    Assert.Equal(2.*g.H,scaled[0].H,2)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal<Item array>(moved,w.Document.Items)
+    press w Key.Y RawInputModifiers.Control
+    drag w (p 258. 255.) (p 258. 255.)
+    click w "ungroup"
+    let split = w.Document.Items
+    Assert.Equal(c,split[2])
+    Assert.Equal(a.Id,split[0].Id)
+    Assert.Equal(b.Id,split[1].Id)
+    Assert.Equal(2.*a.W,split[0].W,2)
+    Assert.Equal((b.X-a.X)*2.,split[1].X-split[0].X,2)
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal<Item array>(scaled,w.Document.Items)
+    press w Key.Y RawInputModifiers.Control
+    let pick = p (split[1].X+40.) (split[1].Y+32.)
+    drag w pick pick
+    press w Key.Delete RawInputModifiers.None
+    Assert.Equal<Item array>([|split[0];c|],w.Document.Items)
+    w.Close())

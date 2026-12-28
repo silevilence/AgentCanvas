@@ -43,12 +43,13 @@ module Draw =
                 path.EndFigure false
             ctx.DrawGeometry(null,pen,geometry)
 
-    let item (ctx:DrawingContext) (o:Item) =
+    let rec item (ctx:DrawingContext) (o:Item) =
         let pen = Pen(brush o.Stroke, o.Weight, lineCap=PenLineCap.Round, lineJoin=PenLineJoin.Round)
         let fill,r = brush o.Fill,Scene.bounds o
         let pt u v = Point(o.X+u*o.W,o.Y+v*o.H)
         let poly pairs = pairs |> Array.map (fun (u,v) -> pt u v) |> polygon ctx fill pen
         match o.Kind with
+        | "group" -> Array.iter (item ctx) o.Children
         | "pen" -> stroke ctx pen (Scene.vertices o)
         | "line" | "arrow" | "both" ->
             for points in Scene.trails o do

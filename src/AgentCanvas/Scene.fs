@@ -19,7 +19,8 @@ type Item =
       Weight: float
       Text: string
       FontSize: float
-      Points: Vertex array }
+      Points: Vertex array
+      Children: Item array }
 
 type Document =
     { Id: string
@@ -32,9 +33,25 @@ module Scene =
     let empty title = { Id = id(); Title = title; Version = 1; Items = [||] }
     let rectangle x y =
         { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.
-          Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||] }
+          Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||]; Children=[||] }
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
-    let move dx dy (o:Item) = { o with X=o.X+dx; Y=o.Y+dy }
+    let rec move dx dy (o:Item) =
+        { o with X=o.X+dx; Y=o.Y+dy; Children=Array.map (move dx dy) o.Children }
+
+    let rec clone (o:Item) =
+        {o with Id=id(); Children=Array.map clone o.Children}
+
+    let rec depth (o:Item) =
+        if o.Children.Length=0 then 1 else 1 + (o.Children |> Array.map depth |> Array.max)
+
+    let group (items:Item array) =
+        let r = items |> Array.map bounds |> Array.reduce (fun a b -> a.Union b)
+        { rectangle r.X r.Y with
+            Kind="group"; W=max 1. r.Width; H=max 1. r.Height; Weight=0.; Children=items }
+
+    let rec leaves f (o:Item) =
+        if o.Children.Length=0 then f o else {o with Children=Array.map (leaves f) o.Children}
+
     let at (p:Point) (o:Item) = move (p.X-o.X) (p.Y-o.Y) o
     let centered (p:Point) (o:Item) = at (Point(p.X-o.W/2.,p.Y-o.H/2.)) o
     let hasText (o:Item) = o.Kind="text" || o.Kind="note"
@@ -64,10 +81,14 @@ module Scene =
 
     let distance (a:Point) (b:Point) = Vector(a.X-b.X,a.Y-b.Y).Length
 
-    let resize (r:Rect) (o:Item) =
+    let rec resize (r:Rect) (o:Item) =
         let sx = if o.W=0. then 1. else r.Width/o.W
         let sy = if o.H=0. then 1. else r.Height/o.H
+        let child (c:Item) =
+            let rect = Rect(r.X+(c.X-o.X)*sx,r.Y+(c.Y-o.Y)*sy,c.W*sx,c.H*sy)
+            resize rect { c with Weight=c.Weight*min sx sy }
         { o with X=r.X; Y=r.Y; W=r.Width; H=r.Height
+                 Children=Array.map child o.Children
                  FontSize=(if hasText o then o.FontSize*min sx sy else o.FontSize)
                  Points=Array.map (fun v -> { U=v.U*sx; V=v.V*sy }) o.Points }
 
@@ -84,7 +105,10 @@ module Scene =
             let w = max 6. (if left then anchor.X-p.X else p.X-anchor.X)
             let h = max 6. (if top then anchor.Y-p.Y else p.Y-anchor.Y)
             let w,h =
-                if hasText o then
+                if o.Kind="group" then
+                    let k = min (100000./max o.W o.H) (max (w/o.W) (h/o.H))
+                    o.W*k,o.H*k
+                elif hasText o then
                     let k = min (240./o.FontSize) (max (6./o.FontSize) (max (w/o.W) (h/o.H)))
                     o.W*k,o.H*k
                 else w,h
@@ -137,10 +161,11 @@ module Scene =
         if o.Kind="both" then yield arrowHead points[0] points[1] o.Weight
     }
 
-    let hit zoom (p:Point) (o:Item) =
+    let rec hit zoom (p:Point) (o:Item) =
         let t = 5./zoom+o.Weight/2.
         let r = bounds o
-        if o.Points.Length>0 then
+        if o.Kind="group" then Array.exists (hit zoom p) o.Children
+        elif o.Points.Length>0 then
             trails o |> Seq.exists (fun ps ->
                 if ps.Length=1 then distance p ps[0]<=t
                 else ps |> Array.pairwise |> Array.exists (fun (a,b) -> near t p a b))
@@ -155,14 +180,17 @@ module Scene =
                 else x<=a && y<=b
             includes t && ((Color.Parse o.Fill).A>0uy || not(includes -t))
 
-    let inkBounds (o:Item) =
+    let rec inkBounds (o:Item) : Rect =
         let r = bounds o
-        let visual =
-            if o.Kind="note" then Rect(o.X,o.Y-o.H*0.05,o.W,o.H*1.05)
-            elif isSegment o then
-                trails o |> Seq.concat |> Seq.fold (fun (area:Rect) p -> area.Union(Rect(p,Size(0.001,0.001)))) r
-            else r
-        visual.Inflate(o.Weight/2.)
+        if o.Kind="group" then
+            o.Children |> Array.map inkBounds |> Array.reduce (fun a b -> a.Union b)
+        else
+            let visual =
+                if o.Kind="note" then Rect(o.X,o.Y-o.H*0.05,o.W,o.H*1.05)
+                elif isSegment o then
+                    trails o |> Seq.concat |> Seq.fold (fun (area:Rect) p -> area.Union(Rect(p,Size(0.001,0.001)))) r
+                else r
+            visual.Inflate(o.Weight/2.)
 
 /// One immutable scene per completed gesture. Panning and selection never enter history.
 type History() =

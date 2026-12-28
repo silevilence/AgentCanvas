@@ -186,6 +186,8 @@ module Widgets =
                 heading (sprintf "%g" first.Weight) 13.
                 icon "thicker" "plus" "线条加粗" (fun () -> changeWeight 1.)
             sep()
+            if board.Selected.Length>=2 then icon "group" "group" "组合 Ctrl+G" (fun () -> board.Group false)
+            elif first.Kind="group" then action "ungroup" "拆分" (fun () -> board.Group true)
             if board.Selected.Length=0 then action "endPen" "完成" board.Reset
             else icon "delete" "trash" "删除 Delete" board.Delete
         ]
