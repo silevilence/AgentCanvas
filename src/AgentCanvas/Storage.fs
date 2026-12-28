@@ -32,8 +32,10 @@ type Store(root:string) =
         connection.Open()
         connection
 
+    let mutable transaction : SqliteTransaction = null
     let command sql (args:(string*obj) list) =
         let cmd = db.CreateCommand()
+        cmd.Transaction <- transaction
         cmd.CommandText <- sql
         for k,v in args do cmd.Parameters.AddWithValue(k,v) |> ignore
         cmd
@@ -87,6 +89,16 @@ type Store(root:string) =
                    VALUES($token,$id,$v,$doc)"""
             ["$token",token; "$id",doc.Id; "$v",doc.Version; "$doc",Storage.encode doc]
         token
+
+    member _.Atomic(f:unit -> 'a) =
+        use tx = db.BeginTransaction()
+        transaction <- tx
+        try
+            let result = f()
+            tx.Commit()
+            result
+        finally
+            transaction <- null
 
     member _.Resolve(token:string) =
         use cmd = command "SELECT snapshot FROM grants WHERE token=$token" ["$token",token]

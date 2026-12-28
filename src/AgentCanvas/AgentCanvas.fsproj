@@ -18,6 +18,7 @@
     <Compile Include="Storage.fs" />
     <Compile Include="Dialogs.fs" />
     <Compile Include="Rendering.fs" />
+    <Compile Include="Commands.fs" />
     <Compile Include="CanvasTools.fs" />
     <Compile Include="LocalServer.fs" />
     <Compile Include="Board.fs" />

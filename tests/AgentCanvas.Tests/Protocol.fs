@@ -66,18 +66,20 @@ let json r = JsonNode.Parse(body r)
 let good (r:CallToolResult) = Assert.False(r.IsError.GetValueOrDefault(),body r)
 let rejected (r:CallToolResult) = Assert.True(r.IsError.GetValueOrDefault())
 
-let scenario f =
+let scenarioAt root f =
     DesktopSession.Instance.Dispatch<int>(Func<Task<int>>(fun () -> task {
-        let w = show (newStore())
+        let w = show root
         let server = w.Server
         do! server.Start 0
         use! c = client server
         let! failure = Record.ExceptionAsync(fun () -> f w c)
         do! server.Stop()
         w.Close()
-        if not (isNull failure) then raise failure
+        if not (isNull failure) then Runtime.ExceptionServices.ExceptionDispatchInfo.Throw failure
         return 0
     }), Threading.CancellationToken.None) :> Task
+
+let scenario f = scenarioAt (newStore()) f
 
 [<Fact>]
 let T05_read_by_id () = scenario (fun w c -> task {
@@ -119,3 +121,49 @@ let T05_read_by_id () = scenario (fun w c -> task {
     let! revoked = call c "read_canvas" ["canvas_id",token]
     rejected revoked
 })
+
+let rect (x:int) (y:int) (width:int) = {| kind="rect"; x=x; y=y; width=width; height=80 |}
+
+[<Fact>]
+let T06_create_and_open () = scenario (fun w c -> task {
+    let mine = w.Document
+    let before = w.Recent.Length
+    let! bad = call c "create_canvas" ["items",[|rect 0 0 10;rect 1 2 -50|]]
+    rejected bad
+    Assert.Equal(before,w.Recent.Length)
+    let! created = call c "create_canvas" ["title","两张卡片";"items",[|rect 0 0 140;rect 240 50 170|]]
+    good created
+    Assert.Equal(2,created.Content.Count)
+    Assert.Equal(mine,w.Document)
+    Assert.Equal(before+1,w.Recent.Length)
+    let id = (json created).["readId"].GetValue<string>()
+    Assert.True(w.OpenId id)
+    Assert.Equal(2,w.Document.Items.Length)
+    Assert.Equal(240.,w.Document.Items[1].X)
+    Assert.Equal("两张卡片",w.Document.Title)
+})
+
+[<Fact>]
+let T06_failed_storage_and_restart () = task {
+    let root = newStore()
+    let mutable id = ""
+    do! scenarioAt root (fun w c -> task {
+        use locked = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={root}/canvas.db;Pooling=False")
+        locked.Open()
+        use tx = locked.BeginTransaction()
+        let args = ["items",box [|rect 30 50 30|];"image",box false]
+        let! bad = call c "create_canvas" args
+        rejected bad
+        Assert.Single(w.Recent) |> ignore
+        tx.Rollback()
+        let! ok = call c "create_canvas" args
+        good ok
+        Assert.Single(ok.Content) |> ignore
+        id <- (json ok).["readId"].GetValue<string>()
+    })
+    do! ui (fun () ->
+        let w = show root
+        Assert.True(w.OpenId id)
+        Assert.Equal(30.,w.Document.Items[0].X)
+        w.Close())
+}

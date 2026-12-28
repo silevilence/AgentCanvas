@@ -64,6 +64,21 @@ type CanvasTools(store:Store) =
             finally slots.Release() |> ignore
     }
 
+    let deliver (doc:Document) image =
+        let output = if image then "both" else "objects"
+        let info,picture = ToolResult.render doc "read" output 1.
+        store.Atomic(fun () ->
+            store.Save doc
+            info["readId"] <- JsonValue.Create(store.Share doc)
+            ToolResult.pack(info,picture))
+
+    [<McpServerTool(Name="create_canvas",Destructive=false,OpenWorld=false);
+      Description("Create a local AgentCanvas drawing. items is an array of {kind: 'rect', x, y, width, height, stroke, fill, weight}. Return the readId to the user to open on this computer. PNG is included unless image=false.")>]
+    member _.Create(items:JsonObject array,
+                    [<Optional; DefaultParameterValue("Agent 画布")>] title:string,
+                    [<Optional; DefaultParameterValue(true)>] image:bool) =
+        run (fun () -> deliver (Commands.create title items) image)
+
     [<McpServerTool(Name="read_canvas",ReadOnly=true,OpenWorld=false);
       Description("Read an authorized local drawing. output: both (default), objects or image (PNG). object_id limits the result to a single object. Use scale 0.5 for a thumbnail.")>]
     member _.Read(canvas_id:string,
