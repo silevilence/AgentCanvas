@@ -12,7 +12,11 @@ type App() =
         this.Styles.Add(FluentTheme())
     override this.OnFrameworkInitializationCompleted() =
         match this.ApplicationLifetime with
-        | :? IClassicDesktopStyleApplicationLifetime as desktop -> desktop.MainWindow <- MainWindow(Storage.defaultRoot())
+        | :? IClassicDesktopStyleApplicationLifetime as desktop ->
+            let window = MainWindow(Storage.defaultRoot())
+            TraySession(window) |> ignore
+            desktop.ShutdownMode <- Controls.ShutdownMode.OnMainWindowClose
+            desktop.MainWindow <- window
         | _ -> ()
         base.OnFrameworkInitializationCompleted()
 

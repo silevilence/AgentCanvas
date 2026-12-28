@@ -1,11 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>AgentCanvas.ico</ApplicationIcon>
     <TargetFramework>net10.0</TargetFramework>
     <AvaloniaVersion>12.1.1</AvaloniaVersion>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="AgentCanvas.ico" LogicalName="AgentCanvas.ico" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="1.4.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.9" />
@@ -27,6 +29,7 @@
     <Compile Include="Board.fs" />
     <Compile Include="Widgets.fs" />
     <Compile Include="Shell.fs" />
+    <Compile Include="Tray.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 </Project>

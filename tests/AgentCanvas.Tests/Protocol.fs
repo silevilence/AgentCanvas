@@ -438,3 +438,41 @@ let T23_copy_frozen_without_later_objects () =
         w.OpenDocument original.Id
         Assert.Equal(original,w.Document)
     })
+
+[<Fact>]
+let T24_tray_lifecycle_preserves_service () =
+    DesktopSession.Instance.Dispatch<int>(Func<Task<int>>(fun () -> task {
+        let root = newStore()
+        let w = show root
+        let session = TraySession(w)
+        do! w.Server.Start 0
+        let uri = w.Server.Endpoint
+        use! c = client w.Server
+        session.Minimize()
+        pump()
+        Assert.False(w.IsVisible)
+        Assert.Contains("已开启",session.Status)
+        let! tools = c.ListToolsAsync()
+        Assert.NotEmpty tools
+        session.Restore()
+        pump()
+        Assert.True(w.IsVisible)
+        Assert.Equal(uri,w.Server.Endpoint)
+        do! w.Server.Stop()
+        session.Minimize()
+        pump()
+        Assert.Contains("已关闭",session.Status)
+        Assert.False(w.Server.Running)
+        session.Restore()
+        do! w.Server.Start uri.Port
+        session.Exit()
+        pump()
+        Assert.False(w.Server.Running)
+        Assert.False(w.IsVisible)
+        Assert.False(session.Active)
+        let again = show root
+        do! again.Server.Start uri.Port
+        do! again.Server.Stop()
+        again.Close()
+        return 0
+    }),Threading.CancellationToken.None) :> Task

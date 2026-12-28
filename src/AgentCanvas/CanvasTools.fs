@@ -95,10 +95,12 @@ exception private WaitForEditor of Task
 
 /// Limit outstanding renders; all reads observe the same committed document as the desktop.
 [<McpServerToolType>]
-type CanvasTools(store:Store,editor:EditorHooks) =
+type CanvasTools(store:Store,editor:EditorHooks,shutdown:CancellationToken) =
     let slots = new SemaphoreSlim(4,4)
 
     let run (ct:CancellationToken) (action:unit -> CallToolResult) = task {
+        use linked = CancellationTokenSource.CreateLinkedTokenSource(ct,shutdown)
+        let ct = linked.Token
         if not (slots.Wait 0) then return ToolResult.failure "画布繁忙，已有 4 个请求，请稍后重试。"
         else
             try

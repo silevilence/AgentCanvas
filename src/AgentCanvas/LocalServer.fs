@@ -23,7 +23,8 @@ type LocalServer(store:Store,?editor:EditorHooks) =
             key
         | key -> key
     let expected = Encoding.UTF8.GetBytes("Bearer " + pairingKey)
-    let mutable app : WebApplication option = None
+    let mutable app : (WebApplication * Threading.CancellationTokenSource) option = None
+    let changed = Event<unit>()
     let mutable endpoint = Uri("http://127.0.0.1:" + store.GetSetting("port","37861") + "/mcp")
 
     let authorize (context:HttpContext) (next:RequestDelegate) =
@@ -43,6 +44,7 @@ type LocalServer(store:Store,?editor:EditorHooks) =
     member _.PairingKey = pairingKey
     member _.Endpoint = endpoint
     member _.Running = app.IsSome
+    member _.Changed = changed.Publish
     member _.Start(port:int) = task {
         if app.IsSome then invalidOp "服务已启动"
         let builder = WebApplication.CreateSlimBuilder()
@@ -50,9 +52,10 @@ type LocalServer(store:Store,?editor:EditorHooks) =
         builder.WebHost.UseUrls($"http://127.0.0.1:{port}").PreferHostingUrls(true) |> ignore
         builder.WebHost.ConfigureKestrel(fun k ->
             k.Limits.MaxRequestBodySize <- Nullable 4194304L) |> ignore
+        let stop = new Threading.CancellationTokenSource()
         builder.Services.AddMcpServer()
             .WithHttpTransport(fun o -> o.Stateless <- true)
-            .WithTools<CanvasTools>(CanvasTools(store,defaultArg editor EditorHooks.NoWindow))
+            .WithTools<CanvasTools>(CanvasTools(store,defaultArg editor EditorHooks.NoWindow,stop.Token))
             |> ignore
         let web = builder.Build()
         web.Use(Func<HttpContext,RequestDelegate,Task>(authorize)) |> ignore
@@ -60,19 +63,25 @@ type LocalServer(store:Store,?editor:EditorHooks) =
         try
             do! web.StartAsync()
             endpoint <- Uri((Seq.head web.Urls) + "/mcp")
-            app <- Some web
+            app <- Some(web,stop)
         with ex ->
+            stop.Dispose()
             do! web.DisposeAsync().AsTask()
             return raise ex
+        changed.Trigger()
     }
 
     member _.Stop() = task {
         match app with
         | None -> ()
-        | Some web ->
+        | Some(web,stop) ->
             app <- None
-            do! web.StopAsync().ConfigureAwait(false)
-            do! web.DisposeAsync().AsTask().ConfigureAwait(false)
+            stop.Cancel()
+            changed.Trigger()
+            try
+                do! web.StopAsync().ConfigureAwait(false)
+                do! web.DisposeAsync().AsTask().ConfigureAwait(false)
+            finally stop.Dispose()
     }
 
 module Connection =
@@ -118,6 +127,7 @@ module Connection =
         update()
         Dialogs.show owner dialog [
             status; Dialogs.text "监听端口"; port
+            Dialogs.text "最小化到托盘后服务继续运行。退出应用后停止监听。"
             Dialogs.text "仅允许本机连接。配置包含配对密钥，使用远程模型时，分享的内容可能随对话发送给该模型。"
             Dialogs.row [toggle;copy]
         ]
