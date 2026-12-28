@@ -69,9 +69,19 @@ module Scene =
         { o with X=x; Y=y; W=Array.max xs-x; H=Array.max ys-y
                  Points=points |> Array.map (fun p -> { U=p.X-x; V=p.Y-y }) }
 
+    let rec nextNumber (items:Item array) =
+        items
+        |> Array.fold (fun next item ->
+            match item.Kind, Int32.TryParse item.Text with
+            | "num",(true,value) when value<100000 -> max next (value+1)
+            | "group",_ -> max next (nextNumber item.Children)
+            | _ -> next) 1
+
     let shape kind =
         let o = { rectangle 0. 0. with Kind=kind }
-        if kind="note" then { o with W=195.; H=110.; Fill="#FFF1A8"; FontSize=20. }
+        if kind="num" then { o with W=40.; H=40.; Stroke="#6949ED"; Weight=0. }
+        elif kind="high" then { o with W=147.; H=32.; Stroke="#FFD333"; Weight=0. }
+        elif kind="note" then { o with W=195.; H=110.; Fill="#FFF1A8"; FontSize=20. }
         elif isSegment o then
             path [| Point(0.,60.);Point(124.,0.) |] o
         elif kind="star" || kind="diamond" then { o with W=98.; H=98. }
@@ -109,7 +119,7 @@ module Scene =
             let w = max 6. (if left then anchor.X-p.X else p.X-anchor.X)
             let h = max 6. (if top then anchor.Y-p.Y else p.Y-anchor.Y)
             let w,h =
-                if o.Kind="group" || o.Kind="image" then
+                if o.Kind="group" || o.Kind="image" || o.Kind="num" then
                     let k = min (100000./max o.W o.H) (max (w/o.W) (h/o.H))
                     o.W*k,o.H*k
                 elif hasText o then
@@ -179,7 +189,7 @@ module Scene =
             let includes margin =
                 let a,b = r.Width/2.+margin,r.Height/2.+margin
                 if a<=0. || b<=0. then false
-                elif o.Kind="circle" then (x/a)**2. + (y/b)**2. <= 1.
+                elif o.Kind="circle" || o.Kind="num" then (x/a)**2. + (y/b)**2. <= 1.
                 elif o.Kind="diamond" then x/a + y/b <= 1.
                 else x<=a && y<=b
             includes t && ((Color.Parse o.Fill).A>0uy || not(includes -t))

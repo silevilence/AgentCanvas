@@ -136,7 +136,7 @@ module Widgets =
 
     let toolbar (board:Board) insertImage =
         floating HorizontalAlignment.Center VerticalAlignment.Top [
-            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"pen","画笔 P · 按 V 选择单笔";"text","文字 T";"note","便签 S"] do
+            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"pen","画笔 P · 按 V 选择单笔";"high","高亮 M";"text","文字 T";"num","连续编号 N · 按 V 结束";"note","便签 S"] do
                 if key="rect" then sep()
                 button ("tool_"+key) tip key "" (board.Tool=key) false true (fun () -> board.SetTool key)
             icon "tool_image" "image" "插入图片 · 也可按 Ctrl+V 粘贴" insertImage
@@ -201,7 +201,7 @@ module Widgets =
                 ] |> View.withKey ("color"+string i)
             if Scene.hasText first then
                 icon "editText" "text" "编辑文字" (fun () -> board.Edit(first,false))
-            if not (Scene.isSegment first) && first.Kind<>"text" && first.Kind<>"pen" then
+            if not (Scene.isSegment first || List.contains first.Kind ["text";"pen";"high";"num";"image"]) then
                 icon "fill" "paint" "填充 · 浅色／实色／透明／白色" (fun () ->
                     board.Style(fun o ->
                         let soft = "#38"+o.Stroke.TrimStart('#')
@@ -220,7 +220,7 @@ module Widgets =
                 icon "smaller" "minus" "减小字号" (fun () -> font -2.)
                 heading (sprintf "%.0f" first.FontSize) 13.
                 icon "bigger" "plus" "增大字号" (fun () -> font 2.)
-            else
+            elif first.Kind<>"high" && first.Kind<>"num" && first.Kind<>"image" then
                 icon "thinner" "minus" "线条变细" (fun () -> changeWeight -1.)
                 heading (sprintf "%g" first.Weight) 13.
                 icon "thicker" "plus" "线条加粗" (fun () -> changeWeight 1.)

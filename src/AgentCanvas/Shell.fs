@@ -90,7 +90,7 @@ module Shell =
                                     TextBlock.foreground "#73798F"
                                     TextBlock.fontSize 12.
                                     TextBlock.isHitTestVisible false
-                                    TextBlock.text "Alt 点击切换、拖动免吸附      空格平移      滚轮缩放"
+                                    TextBlock.text (if board.Tool="num" then "点击连续放置编号      按 V 结束" else "Alt 点击切换、拖动免吸附      空格平移      滚轮缩放")
                                 ]
                         if feedback<>"" then notice feedback
                     ]

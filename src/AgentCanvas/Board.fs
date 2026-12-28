@@ -256,6 +256,10 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         | Some(Placing(_,o)) when visible cursor -> add (Scene.centered cursor o)
         | Some(Placing(start,o)) when Scene.distance start cursor * zoom < 4. ->
             add (Scene.centered (world (Rect(this.Bounds.Size).Center)) o)
+        | Some(Drawing(p,o)) when o.Kind="num" ->
+            let items = (getDoc()).Items
+            let marker = Scene.centered p {o with Text=string (Scene.nextNumber items)}
+            commit (Array.append items [|marker|])
         | Some(Drawing(p,o)) when Scene.hasText o -> this.Edit(Scene.at p o,true)
         | Some(Drawing(p,o)) -> add (drawn p o)
         | _ -> ()
@@ -282,6 +286,8 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         | _ when e.KeyModifiers.HasFlag KeyModifiers.Control -> ()
         | Key.Space -> space <- true
         | Key.F -> this.Fit()
+        | Key.N -> this.SetTool "num"
+        | Key.M -> this.SetTool "high"
         | Key.P -> this.SetTool "pen"
         | Key.T -> this.SetTool "text"
         | Key.S -> this.SetTool "note"
@@ -333,5 +339,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             let pen = Pen(Draw.brush penStyle.Stroke,penStyle.Weight,lineCap=PenLineCap.Round,lineJoin=PenLineJoin.Round)
             Draw.stroke ctx pen (pts.ToArray())
         | Some(Placing(_,o)) when visible cursor -> Draw.item lookup ctx (Scene.centered cursor o)
+        | Some(Drawing(p,o)) when o.Kind="num" ->
+            Draw.item lookup ctx (Scene.centered p { o with Text=string (Scene.nextNumber (getDoc()).Items) })
         | Some(Drawing(p,o)) when not(Scene.hasText o) -> Draw.item lookup ctx (drawn p o)
         | _ -> ()

@@ -132,3 +132,53 @@ let T17_copy_native_and_overflow () = ui (fun () ->
     let again = copyImage w
     Assert.Equal<byte array>(png,Rendering.png again)
     w.Close())
+
+let putText (w:MainWindow) p text =
+    click w "tool_text"
+    drag w p p
+    let dlg = child w
+    dlg.KeyTextInput text
+    click dlg "commitText"
+
+[<Fact>]
+let T18_callouts_stay_independent () = ui (fun () ->
+    let w = show (newStore())
+    let p x y = at w x y
+    putText w (p 322. 185.) "先输入邮箱地址"
+    putText w (p 322. 276.) "再按提交按钮"
+    let labels = w.Document.Items
+    screenshot w "18-before.png"
+    click w "tool_num"
+    for y in [202.;293.] do drag w (p 280. y) (p 280. y)
+    let one,two = w.Document.Items[2],w.Document.Items[3]
+    Assert.Equal("1",one.Text)
+    Assert.Equal("2",two.Text)
+    press w Key.V RawInputModifiers.None
+    drag w (p 280. 293.) (p 254. 293.)
+    Assert.Equal(one,w.Document.Items[2])
+    Assert.Equal(two.X-26.,w.Document.Items[3].X,2)
+    Assert.Equal("2",w.Document.Items[3].Text)
+    click w "tool_high"
+    drag w (p 315. 276.) (p 456. 310.)
+    click w "color4"
+    let hi = w.Document.Items[4]
+    let edge = p (hi.X+hi.W) (hi.Y+hi.H)
+    drag w edge (edge+Vector(22.,4.))
+    let marked = w.Document.Items
+    Assert.Equal(hi.W+22.,marked[4].W,2)
+    Assert.Equal(Widgets.colors[4],marked[4].Stroke)
+    screenshot w "18-annotations.png"
+    press w Key.Delete RawInputModifiers.None
+    Assert.Equal<Item array>(labels,w.Document.Items[..1])
+    press w Key.Z RawInputModifiers.Control
+    Assert.Equal<Item array>(marked,w.Document.Items)
+    press w Key.Y RawInputModifiers.Control
+    let after = w.Document
+    Assert.Equal(4,after.Items.Length)
+    click w "tool_high"
+    w.MouseDown(p 315. 190.,MouseButton.Left)
+    w.MouseMove(p 389. 233.)
+    press w Key.Escape RawInputModifiers.None
+    w.MouseUp(p 389. 233.,MouseButton.Left)
+    Assert.Equal(after,w.Document)
+    w.Close())

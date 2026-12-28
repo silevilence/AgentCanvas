@@ -7,6 +7,10 @@ open Avalonia.Media.TextFormatting
 module Draw =
     let brush (s:string) = SolidColorBrush(Color.Parse s)
 
+    let tint alpha (value:string) =
+        let c = Color.Parse value
+        SolidColorBrush(Color.FromArgb(alpha,c.R,c.G,c.B))
+
     let typeface = Typeface(FontFamily("Microsoft YaHei UI, Segoe UI, sans-serif"))
 
     let layout (text:string) size color maxWidth =
@@ -49,6 +53,13 @@ module Draw =
         let pt u v = Point(o.X+u*o.W,o.Y+v*o.H)
         let poly pairs = pairs |> Array.map (fun (u,v) -> pt u v) |> polygon ctx fill pen
         match o.Kind with
+        | "high" -> ctx.DrawRectangle(tint 95uy o.Stroke,null,r,3.,3.)
+        | "num" ->
+            ctx.DrawEllipse(Brushes.White,null,r)
+            ctx.DrawEllipse(tint 44uy o.Stroke,null,r)
+            let font = min o.W o.H * (if o.Text.Length<3 then 0.56 else 1.35/float o.Text.Length)
+            use number = layout o.Text font o.Stroke (o.W*1.05)
+            number.Draw(ctx,Point(r.Center.X-number.Width/2.,r.Center.Y-number.Height/2.))
         | "image" -> ctx.DrawImage(lookup o.Asset,r)
         | "group" -> Array.iter (item lookup ctx) o.Children
         | "pen" -> stroke ctx pen (Scene.vertices o)
