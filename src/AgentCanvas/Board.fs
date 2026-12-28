@@ -10,6 +10,7 @@ type private Gesture =
     | Drawing of Point * Item
     | Inking of ResizeArray<Point>
     | Moving of Point
+    | Marquee of Point * Set<string>
     | Sizing of Item * int
     | Pan of Point * Vector
 
@@ -67,6 +68,15 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         | _ -> Array.tryHead candidates
     let sample (points:ResizeArray<Point>) =
         if Scene.distance cursor points[points.Count-1] * zoom >= 0.65 then points.Add cursor
+    let frame (start:Point) =
+        Rect(min start.X cursor.X,min start.Y cursor.Y,abs(start.X-cursor.X),abs(start.Y-cursor.Y))
+    let boxed start existing =
+        let area = frame start
+        (getDoc()).Items
+        |> Array.filter (fun o -> area.Contains(Scene.bounds o))
+        |> Array.map (fun o -> o.Id)
+        |> Set.ofArray
+        |> Set.union existing
     let handle (p:Point) =
         match this.Selected with
         | [|o|] ->
@@ -159,15 +169,20 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
             elif tool<>"select" && not (isReadOnly()) then
                 gesture <- Some(Drawing(p,Scene.shape tool))
             else
-                match handle p with
+                let toggle = e.KeyModifiers.HasFlag KeyModifiers.Shift
+                match (if toggle then None else handle p) with
                 | Some g when not(isReadOnly()) -> gesture <- Some g
                 | _ ->
                     match hits p (e.KeyModifiers.HasFlag KeyModifiers.Alt) with
+                    | Some o when toggle ->
+                        select (if selected o then selection.Remove o.Id else selection.Add o.Id)
                     | Some o ->
-                        select (Set.singleton o.Id)
-                        if Scene.hasText o && e.ClickCount=2 then this.Edit(o,false)
+                        if not (selected o) || e.KeyModifiers.HasFlag KeyModifiers.Alt then select (Set.singleton o.Id)
+                        if Scene.hasText o && e.ClickCount=2 && selection.Count=1 then this.Edit(o,false)
                         elif not (isReadOnly()) then gesture <- Some(Moving p)
-                    | None -> select Set.empty
+                    | None ->
+                        if not toggle then select Set.empty
+                        gesture <- Some(Marquee(p,selection))
         if gesture.IsSome then
             e.Pointer.Capture this
             this.InvalidateVisual()
@@ -196,6 +211,7 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         stop()
         e.Pointer.Capture null
         match active with
+        | Some(Marquee(p,prev)) -> select (boxed p prev)
         | Some(Inking pts) ->
             sample pts
             let stroke = Scene.path (pts.ToArray()) { penStyle with Id=Scene.id() }
@@ -219,6 +235,10 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
     override _.OnKeyDown e =
         match e.Key with
         | Key.Escape -> this.Reset()
+        | Key.A when e.KeyModifiers.HasFlag KeyModifiers.Control ->
+            tool <- "select"
+            select ((getDoc()).Items |> Array.map (fun o -> o.Id) |> Set.ofArray)
+            e.Handled <- true
         | _ when e.KeyModifiers.HasFlag KeyModifiers.Control -> ()
         | Key.Space -> space <- true
         | Key.F -> this.Fit()
@@ -230,6 +250,14 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         | Key.R -> this.SetTool "rect"
         | Key.O -> this.SetTool "circle"
         | Key.A -> this.SetTool "arrow"
+        | Key.Left | Key.Up | Key.Right | Key.Down when gesture.IsNone ->
+            let step = if e.KeyModifiers.HasFlag KeyModifiers.Shift then 10. else 1.
+            let dx,dy =
+                match e.Key with
+                | Key.Left -> -step,0. | Key.Right -> step,0.
+                | Key.Up -> 0.,-step | _ -> 0.,step
+            change (Scene.move dx dy)
+            e.Handled <- true
         | Key.Delete | Key.Back -> this.Delete()
         | _ -> ()
 
@@ -242,11 +270,18 @@ type Board(getDoc:unit -> Document, commit:Item array -> unit, refresh:unit -> u
         use _view = ctx.PushTransform(Matrix.CreateScale(zoom,zoom) * Matrix.CreateTranslation(pan))
         let border = Pen(purple,1.5/zoom)
         for o in (getDoc()).Items do Draw.item ctx (preview o)
-        for item in this.Selected do
+        let active =
+            match gesture with
+            | Some(Marquee(p,prev)) ->
+                let ids = boxed p prev
+                ctx.DrawRectangle(Draw.brush "#166345EC",border,frame p)
+                (getDoc()).Items |> Array.filter (fun a -> ids.Contains a.Id)
+            | _ -> this.Selected
+        for item in active do
             let o = preview item
-            if not(Scene.isSegment o) || isReadOnly() then
+            if active.Length>1 || not(Scene.isSegment o) || isReadOnly() then
                 ctx.DrawRectangle(null,border,(Scene.bounds o).Inflate(2./zoom))
-            if selection.Count=1 && not(isReadOnly()) then
+            if active.Length=1 && not(isReadOnly()) then
                 for p in Scene.handles o do
                     ctx.DrawEllipse(Brushes.White,border,p,4.5/zoom,4.5/zoom)
         match gesture with

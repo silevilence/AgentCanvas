@@ -395,3 +395,45 @@ let T12_select_the_actual_stroke () = ui (fun () ->
     Assert.Equal(a.X+30.,w.Document.Items[0].X,3)
     Assert.Equal<Item array>(items[1..],w.Document.Items[1..])
     w.Close())
+
+[<Fact>]
+let T13_marquee_toggle_move_and_delete () = ui (fun () ->
+    let w = show (newStore())
+    let tile = find "tile_rect" w |> center w
+    for z in [0.65;1.2] do
+        w.NewDocument "批量操作"
+        for x in [190.;370.;690.] do drag w tile (at w x 280.)
+        let a,b,c = w.Document.Items[0],w.Document.Items[1],w.Document.Items[2]
+        w.ZoomAt(z,Point(360.,280.))
+        w.KeyPress(Key.Space,RawInputModifiers.None,PhysicalKey.Space," ")
+        drag w (at w 340. 410.) (at w 400. 448.)
+        w.KeyRelease(Key.Space,RawInputModifiers.None,PhysicalKey.Space," ")
+        let p x y = (find "Board" w).TranslatePoint(w.OnScreen(Point(x,y)),w).Value
+        drag w (p 108. 206.) (p 455. 360.)
+        Assert.Equal<string list>([a.Id;b.Id],selection w)
+        let toggle x = modified w RawInputModifiers.Shift (p x 280.) (p x 280.)
+        toggle 370.
+        Assert.Equal<string list>([a.Id],selection w)
+        toggle 690.
+        Assert.Equal<string list>([a.Id;c.Id],selection w)
+        drag w (p 190. 280.) (p 224. 335.)
+        let moved = w.Document.Items
+        Assert.Equal(a.X+34.,moved[0].X,2)
+        Assert.Equal(b,moved[1])
+        Assert.Equal(c.X+34.,moved[2].X,2)
+        Assert.Equal(c.Y+55.,moved[2].Y,2)
+        w.MouseDown(p 224. 335.,MouseButton.Left)
+        w.MouseMove(p 216. 450.)
+        press w Key.Escape RawInputModifiers.None
+        w.MouseUp(p 216. 450.,MouseButton.Left)
+        Assert.Equal<Item array>(moved,w.Document.Items)
+        drag w (p 224. 335.) (p 224. 335.)
+        modified w RawInputModifiers.Shift (p 724. 335.) (p 724. 335.)
+        Assert.Equal<string list>([a.Id;c.Id],selection w)
+        press w Key.Delete RawInputModifiers.None
+        Assert.Equal(b,Assert.Single w.Document.Items)
+        press w Key.Z RawInputModifiers.Control
+        Assert.Equal<Item array>(moved,w.Document.Items)
+        drag w (p 525. 320.) (p 525. 320.)
+        Assert.Empty(selection w)
+    w.Close())
