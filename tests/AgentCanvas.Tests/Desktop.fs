@@ -22,6 +22,13 @@ type DesktopSession private () =
 let ui run = DesktopSession.Instance.Dispatch(Action run, CancellationToken.None)
 
 let pump () = Dispatcher.UIThread.RunJobs()
+let evidence name (bytes:byte array) =
+    match Environment.GetEnvironmentVariable("AGENTCANVAS_EVIDENCE") with
+    | null | "" -> ()
+    | dir ->
+        IO.Directory.CreateDirectory dir |> ignore
+        IO.File.WriteAllBytes(IO.Path.Combine(dir,name),bytes)
+
 let find name (win:Window) =
     win.GetVisualDescendants()
     |> Seq.pick (function :? Control as c when c.Name=name -> Some c | _ -> None)

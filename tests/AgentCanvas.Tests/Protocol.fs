@@ -53,3 +53,69 @@ let T03_pairing_and_loopback () = task {
     let! _ = second.ListToolsAsync()
     do! server.Stop()
 }
+
+open System.Text.Json.Nodes
+open ModelContextProtocol.Protocol
+open AgentCanvas.Tests.Desktop
+
+let call (c:McpClient) name (args:(string*obj) list) =
+    c.CallToolAsync(name,Dictionary<string,obj>(dict args)).AsTask()
+
+let body (result:CallToolResult) = (result.Content[0] :?> TextContentBlock).Text
+let json r = JsonNode.Parse(body r)
+let good (r:CallToolResult) = Assert.False(r.IsError.GetValueOrDefault(),body r)
+let rejected (r:CallToolResult) = Assert.True(r.IsError.GetValueOrDefault())
+
+let scenario f =
+    DesktopSession.Instance.Dispatch<int>(Func<Task<int>>(fun () -> task {
+        let w = show (newStore())
+        let server = w.Server
+        do! server.Start 0
+        use! c = client server
+        let! failure = Record.ExceptionAsync(fun () -> f w c)
+        do! server.Stop()
+        w.Close()
+        if not (isNull failure) then raise failure
+        return 0
+    }), Threading.CancellationToken.None) :> Task
+
+[<Fact>]
+let T05_read_by_id () = scenario (fun w c -> task {
+    let tile = find "tile_rect" w |> center w
+    drag w tile (Avalonia.Point(540.,260.))
+    let token = w.Share()
+    let first = w.Document.Items[0]
+    drag w tile (Avalonia.Point(810.,490.))
+    let! r = call c "read_canvas" ["canvas_id",token]
+    good r
+    let data = json r
+    Assert.Equal(1,data["items"].AsArray().Count)
+    Assert.Equal(first.Id,data["items"].[0].["id"].GetValue<string>())
+    Assert.DoesNotContain(w.Document.Id, body r)
+    Assert.DoesNotContain(token,body r)
+    let image = (r.Content[1] :?> ImageContentBlock).DecodedData.ToArray()
+    evidence "05-read.png" image
+    use bitmap = new Avalonia.Media.Imaging.Bitmap(new IO.MemoryStream(image))
+    Assert.Equal(data["width"].GetValue<int>(),bitmap.PixelSize.Width)
+    Assert.Equal(130,bitmap.PixelSize.Width)
+    let! single = call c "read_canvas" ["canvas_id",token;"object_id",first.Id;"output","objects"]
+    good single
+    Assert.Single(single.Content) |> ignore
+    let! denied = call c "read_canvas" ["canvas_id",token;"object_id",w.Document.Items[1].Id]
+    rejected denied
+    let! big = call c "read_canvas" ["canvas_id",token;"scale",100]
+    rejected big
+    let! png = call c "read_canvas" ["canvas_id",token;"output","image"]
+    good png
+    Assert.DoesNotContain(first.Id,body png)
+    let! available = c.ListToolsAsync()
+    Assert.DoesNotContain(available,fun tool -> tool.Name="list_canvases")
+    w.NewDocument("其他画布")
+    drag w tile (Avalonia.Point(600.,360.))
+    let! foreign = call c "read_canvas" ["canvas_id",token;"object_id",w.Document.Items[0].Id]
+    rejected foreign
+    w.OpenDocument(w.Recent |> Array.find (fun d -> d.Name<>"其他画布") |> fun d -> d.Key)
+    w.Revoke token
+    let! revoked = call c "read_canvas" ["canvas_id",token]
+    rejected revoked
+})

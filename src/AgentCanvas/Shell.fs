@@ -115,6 +115,7 @@ type MainWindow(root:string) as this =
             (store :> IDisposable).Dispose())
         this.Refresh()
 
+    member _.Server = server
     member _.Recent = store.Recent
     member _.Unsaved = unsaved
 

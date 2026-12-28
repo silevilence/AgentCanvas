@@ -17,6 +17,8 @@
     <Compile Include="Scene.fs" />
     <Compile Include="Storage.fs" />
     <Compile Include="Dialogs.fs" />
+    <Compile Include="Rendering.fs" />
+    <Compile Include="CanvasTools.fs" />
     <Compile Include="LocalServer.fs" />
     <Compile Include="Board.fs" />
     <Compile Include="Shell.fs" />

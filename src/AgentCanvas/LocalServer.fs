@@ -52,7 +52,7 @@ type LocalServer(store:Store) =
             k.Limits.MaxRequestBodySize <- Nullable 4194304L) |> ignore
         builder.Services.AddMcpServer()
             .WithHttpTransport(fun o -> o.Stateless <- true)
-            .WithListToolsHandler(fun _ _ -> ValueTask<ListToolsResult>(ListToolsResult(Tools=ResizeArray())))
+            .WithTools<CanvasTools>(CanvasTools(store))
             |> ignore
         let web = builder.Build()
         web.Use(Func<HttpContext,RequestDelegate,Task>(authorize)) |> ignore
