@@ -82,6 +82,8 @@ module Commands =
             path[path.Length-1] <- finish
             Scene.path path o
         elif kind="pen" then
+            if has "width" || has "height" then fail "笔迹按采样点确定大小。"
+            if has "points" && (has "x" || has "y") then fail "笔迹的 points 为绝对坐标，不能同时提供 x 或 y。"
             if has "points" || not existing then Scene.path (samples s fields) o
             else Scene.at (Avalonia.Point(x o.X,y o.Y)) o
         else

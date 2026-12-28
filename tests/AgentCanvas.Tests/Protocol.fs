@@ -824,3 +824,13 @@ let T05_fifth_request_is_declined_and_slot_is_released () = scenario (fun w c ->
     let! ok = readId c editor
     good ok
 })
+
+[<Fact>]
+let T22_pen_cannot_mix_two_origins () = scenario (fun w c -> task {
+    let token = w.ShareEditable()
+    let snapshot = w.Document
+    for x in [42;2000000] do
+        let! failed = change c token snapshot.Version [|addRect 5;box {|op="add";kind="pen";x=x;points=[|[|60;25|];[|80;85|]|]|}|]
+        rejected failed
+        Assert.Equal(snapshot,w.Document)
+})
