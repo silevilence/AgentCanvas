@@ -50,10 +50,12 @@ module internal Excalidraw =
         if str f "strokeStyle" "solid"<>"solid" || f["roundness"]<>null || str f "strokeSharpness" "sharp"="round" then
             warn "虚线、圆角和曲线连接可能简化。"
         if f["link"]<>null then warn "外部链接已忽略，不会打开。"
-        if number f "angle" 0.<>0. then fail "含旋转对象"
+        if f["startBinding"]<>null || f["endBinding"]<>null || f["containerId"]<>null then
+            warn "绑定关系会转换为静态位置，移动时不会自动跟随。"
+        let angle = number f "angle" 0.
         let baseShape =
             {Scene.rectangle (min x (x+width)) (min y (y+height)) with
-                W=abs width;H=abs height;Stroke=stroke;Fill=fill;Weight=weight}
+                W=abs width;H=abs height;Stroke=stroke;Fill=fill;Weight=weight;Angle=angle}
         let kind = str f "type" ""
         match kind with
         | "rectangle" | "ellipse" | "diamond" ->
@@ -80,8 +82,50 @@ module internal Excalidraw =
                 elif hasStart || hasEnd then "arrow"
                 else "line"
             let o = path f x y {baseShape with Kind=mapped}
+            let o =
+                if angle=0. then o
+                else
+                    let points = Scene.vertices o |> Array.map (Scene.rotation o).Transform
+                    Scene.path points {o with Angle=0.}
             if hasStart && not hasEnd then {o with Points=Array.rev o.Points} else o
         | unsupported -> fail $"不支持图元 {unsupported}"
+
+    // Excalidraw lists the innermost group first. Preserve paint order by
+    // grouping consecutive siblings, including when an old file interleaves groups.
+    let private groups (f:JsonObject) =
+        match f["groupIds"] with
+        | null -> [||]
+        | :? JsonArray as ids when ids.Count<=15 ->
+            [| for id in ids do
+                   let value = id.GetValue<string>()
+                   if String.IsNullOrEmpty(value) || value.Length>256 then fail "分组标识无效"
+                   value |] |> Array.rev
+        | _ -> fail "分组过深或结构无效"
+
+    let private compose warn (shapes:(string array*Item) array) =
+        let rec collect depth start stop =
+            let result = ResizeArray<Item>()
+            let seen = HashSet<string>()
+            let mutable i = start
+            while i<stop do
+                let ids,o = shapes[i]
+                if depth>=ids.Length then
+                    result.Add o
+                    i <- i+1
+                else
+                    let key = ids[depth]
+                    if not (seen.Add key) then warn "交错的组按图层顺序分段保留。"
+                    let inGroup (path:string array,_) = depth<path.Length && path[depth]=key
+                    let first = i
+                    while i<stop && inGroup shapes[i] do i <- i+1
+                    result.Add (collect (depth+1) first i)
+            match result.Count with
+            | 0 -> fail "无可用图元"
+            | 1 -> result[0]
+            | _ -> Scene.group (result.ToArray())
+        let result = collect 0 0 shapes.Length
+        if Scene.depth result>16 then fail "组合超过 16 层"
+        result
 
     let private entries (root:JsonObject) =
         if number root "version" 0.<>2. then fail "不支持该 Excalidraw 图形库版本。"
@@ -118,13 +162,8 @@ module internal Excalidraw =
                     [|for value in node.AsArray() do
                           let f = value.AsObject()
                           if not (flag f "isDeleted") then
-                              if f["groupIds"]<>null then warn "组件内分组按原顺序合并。"
-                              yield element warn f |]
-                let result =
-                    match shapes with
-                    | [||] -> fail "无可用图元"
-                    | [|o|] -> o
-                    | _ -> Scene.group shapes
+                              yield groups f,element warn f |]
+                let result = compose warn shapes
                 let symbol = Scene.at (Point(0.,0.)) result
                 parts.Add {Name=name;Category="Excalidraw";Shape=symbol;Source="Excalidraw v2 · "+title}
             with

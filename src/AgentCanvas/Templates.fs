@@ -190,7 +190,7 @@ module Labels =
         if Scene.hasText o then Some o else Array.tryPick tryFind o.Children
 
     let rec atPoint p (o:Item) =
-        if Scene.hasText o && (Scene.bounds o).Contains(p:Point) then Some o
+        if Scene.hasText o && (Scene.bounds o).Contains(Scene.local o p) then Some o
         else o.Children |> Array.rev |> Array.tryPick (atPoint p)
 
     let replace (target:Item) value (root:Item) =
@@ -206,14 +206,14 @@ module Labels =
             let x = if centered then boundary.Center.X-fitted.W/2. else o.X
             let x = min x (boundary.Right-fitted.W)
             let y = max boundary.Y (min (r.Center.Y-fitted.H/2.) (boundary.Bottom-fitted.H))
-            Scene.at (Point(x,y)) fitted
+            if o.Angle=0. then Scene.at (Point(x,y)) fitted else Scene.centered r.Center fitted
         let rec within (parent:Item) =
             let children =
                 parent.Children |> Array.map (fun child ->
                     if child.Id=target.Id then fit parent child
                     elif child.Children.Length>0 then within child
                     else child)
-            {parent with Children=children}
+            {Scene.group children with Id=parent.Id}
         if root.Id=target.Id then Draw.withText value root else within root
 
 type Thumbnail(shape:Item,lookup,width,height) =

@@ -55,7 +55,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             if mods.HasFlag KeyModifiers.Alt || d.Length*zoom<1. then d,(None,None)
             else
                 let group,others = (getDoc()).Items |> Array.partition selected
-                let area = group |> Array.map Scene.bounds |> Array.reduce (fun a b -> a.Union b)
+                let area = group |> Array.map Scene.visualBounds |> Array.reduce (fun a b -> a.Union b)
                 Scene.snap zoom area others d
         delta <- offset
         guides <- lines
@@ -101,7 +101,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let boxed start existing =
         let area = frame start
         (getDoc()).Items
-        |> Array.filter (fun o -> not o.Locked && area.Contains(Scene.bounds o))
+        |> Array.filter (fun o -> not o.Locked && area.Contains(Scene.visualBounds o))
         |> Array.map (fun o -> o.Id)
         |> Set.ofArray
         |> Set.union existing
@@ -392,6 +392,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         for item in active do
             let o = preview item
             if active.Length>1 || not(Scene.isSegment o) || isReadOnly() then
+                use _rotation = ctx.PushTransform(Scene.rotation o)
                 ctx.DrawRectangle(null,border,(Scene.bounds o).Inflate(2./zoom))
             if active.Length=1 && o.Kind="grid" then
                 let row,col = cellFor o

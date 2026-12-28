@@ -17,6 +17,7 @@ type Item =
       Y: float
       W: float
       H: float
+      Angle: float
       Stroke: string
       Fill: string
       Weight: float
@@ -44,11 +45,16 @@ module Scene =
     let id () = Guid.NewGuid().ToString("N")
     let empty title = { Id = id(); Title = title; Version = 1; Items = [||] }
     let rectangle x y =
-        { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.
+        { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.; Angle=0.
           Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||]; Children=[||]
           Rows=0; Columns=0; Labels=false; Cells=[||]
           Asset=""; SourceW=0; SourceH=0; Locked=false; Background=false }
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
+    let rotation (o:Item) = Matrix.CreateRotation(o.Angle,(bounds o).Center)
+    let visualBounds (o:Item) =
+        if o.Angle=0. then bounds o else (bounds o).TransformToAABB(rotation o)
+    let local (o:Item) p =
+        if o.Angle=0. then p else Matrix.CreateRotation(-o.Angle,(bounds o).Center).Transform(p:Point)
     let rec move dx dy (o:Item) =
         { o with X=o.X+dx; Y=o.Y+dy; Children=Array.map (move dx dy) o.Children }
 
@@ -63,7 +69,7 @@ module Scene =
         if o.Children.Length=0 then 1 else 1 + (o.Children |> Array.map depth |> Array.max)
 
     let group (items:Item array) =
-        let r = items |> Array.map bounds |> Array.reduce (fun a b -> a.Union b)
+        let r = items |> Array.map visualBounds |> Array.reduce (fun a b -> a.Union b)
         { rectangle r.X r.Y with
             Kind="group"; W=max 1. r.Width; H=max 1. r.Height; Weight=0.; Children=items }
 
@@ -105,7 +111,8 @@ module Scene =
         if isSegment o then vertices o
         else
             let r = bounds o
-            [|r.TopLeft;r.TopRight;r.BottomRight;r.BottomLeft|]
+            let corners = [|r.TopLeft;r.TopRight;r.BottomRight;r.BottomLeft|]
+            if o.Angle=0. then corners else corners |> Array.map (rotation o).Transform
 
     let distance (a:Point) (b:Point) = Vector(a.X-b.X,a.Y-b.Y).Length
 
@@ -130,6 +137,8 @@ module Scene =
                 path ends o
         else
             let anchor = (handles o)[(index + 2) % 4]
+            // Work in the object's axes while keeping the opposite world-space corner fixed.
+            let p = Matrix.CreateRotation(-o.Angle,anchor).Transform p
             let left,top = index=0 || index=3,index<2
             let w = max 6. (if left then anchor.X-p.X else p.X-anchor.X)
             let h = max 6. (if top then anchor.Y-p.Y else p.Y-anchor.Y)
@@ -143,7 +152,8 @@ module Scene =
                 else w,h
             let x = if left then anchor.X-w else anchor.X
             let y = if top then anchor.Y-h else anchor.Y
-            resize (Rect(x,y,w,h)) o
+            let center = Matrix.CreateRotation(o.Angle,anchor).Transform(Point(x+w/2.,y+h/2.))
+            resize (Rect(center.X-w/2.,center.Y-h/2.,w,h)) o
 
     // Pull like anchors together. A side may also align with the opposite side.
     // Threshold and guides stay a fixed size on screen, independent of zoom.
@@ -158,7 +168,7 @@ module Scene =
                     best <- correction
                     guide <- Some b
             for item in others |> Array.filter (fun o -> not o.Locked) do
-                let low,high = bounds item |> range
+                let low,high = visualBounds item |> range
                 consider first low
                 consider last high
                 consider ((first+last)/2.) ((low+high)/2.)
@@ -191,6 +201,7 @@ module Scene =
     }
 
     let rec hit zoom (p:Point) (o:Item) =
+        let p = local o p
         let t = 5./zoom+o.Weight/2.
         let r = bounds o
         if o.Kind="group" then Array.exists (hit zoom p) o.Children
@@ -210,7 +221,7 @@ module Scene =
             includes t && (hasText o || (Color.Parse o.Fill).A>0uy || not(includes -t))
 
     let rec inkBounds (o:Item) : Rect =
-        let r = bounds o
+        let r = visualBounds o
         if o.Kind="group" then
             o.Children |> Array.map inkBounds |> Array.reduce (fun a b -> a.Union b)
         else

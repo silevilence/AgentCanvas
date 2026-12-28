@@ -45,6 +45,7 @@ module PackageRules =
             check (points<=100000 && cells<=16000) "图库最多 10 万个路径点和 16000 个单元格。"
             check (tags.Contains o.Kind && not o.Background && not o.Locked) "图形类型或锁定状态不受支持。"
             check (valid o.X && valid o.Y && valid o.W && valid o.H && o.W>=0. && o.H>=0.) "图形坐标无效。"
+            check (o.Angle=0. || (valid o.Angle && List.contains o.Kind ["rect";"circle";"diamond";"text"])) "旋转参数无效。"
             check (color o.Stroke && color o.Fill && o.Weight>=0. && o.Weight<=10000.) "图形颜色或线宽无效。"
             check (o.Text.Length<=4096 && o.FontSize>0. && o.FontSize<=10000.) "文字过长或字号无效。"
             check ((o.Kind="group") = (o.Children.Length>0)) "组合中的成员无效。"

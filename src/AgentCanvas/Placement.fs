@@ -15,7 +15,7 @@ type internal Placement(initial:Item array,scale:float,create:JsonObject -> Item
     let resolve (key:string) =
         let id = match aliases.TryGetValue key with true,id -> id | _ -> key
         match items |> Seq.tryFind (fun o -> o.Id=id) with
-        | Some o -> Scene.bounds o
+        | Some o -> Scene.visualBounds o
         | None -> fail $"引用 {key} 不存在，请使用已有对象 ID 或同批前面对象的 key。"
 
     let details (fields:JsonObject) (name:string) =
@@ -32,6 +32,7 @@ type internal Placement(initial:Item array,scale:float,create:JsonObject -> Item
             | _ -> fail "place 只能指定一个方向。"
         let target = resolve (str args side "")
         let gap = number args "gap" 12. * scale
+        let box = Scene.visualBounds o
         let aligned start finish length low high =
             match str args "align" "center" with
             | "center" -> (start+finish-length)/2.
@@ -41,12 +42,12 @@ type internal Placement(initial:Item array,scale:float,create:JsonObject -> Item
         let x,y =
             match side with
             | "below" | "above" ->
-                let left = aligned target.Left target.Right o.W "left" "right"
-                left,(if side="below" then target.Bottom+gap else target.Top-gap-o.H)
+                let left = aligned target.Left target.Right box.Width "left" "right"
+                left,(if side="below" then target.Bottom+gap else target.Top-gap-box.Height)
             | _ ->
-                let top = aligned target.Top target.Bottom o.H "top" "bottom"
-                (if side="leftOf" then target.Left-gap-o.W else target.Right+gap),top
-        Scene.at (Point(x,y)) o
+                let top = aligned target.Top target.Bottom box.Height "top" "bottom"
+                (if side="leftOf" then target.Left-gap-box.Width else target.Right+gap),top
+        Scene.move (x-box.X) (y-box.Y) o
 
     let anchor (args:JsonObject) =
         validateKeys ["target";"edge"] args

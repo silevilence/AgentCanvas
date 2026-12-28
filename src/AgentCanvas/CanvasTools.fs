@@ -25,6 +25,7 @@ module ToolResult =
         value["width"] <- JsonValue.Create (o.W/s.K)
         value["height"] <- JsonValue.Create (o.H/s.K)
         value["locked"] <- JsonValue.Create o.Locked
+        if o.Angle<>0. then value["angle"] <- JsonValue.Create o.Angle
         if o.Kind="image" then
             value["background"] <- JsonValue.Create o.Background
         else

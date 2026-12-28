@@ -48,6 +48,12 @@ module Draw =
             ctx.DrawGeometry(null,pen,geometry)
 
     let rec item (lookup:string -> Imaging.Bitmap) (ctx:DrawingContext) (o:Item) =
+        if o.Angle=0. then drawItem lookup ctx o
+        else
+            use _rotation = ctx.PushTransform(Scene.rotation o)
+            drawItem lookup ctx o
+
+    and private drawItem lookup (ctx:DrawingContext) (o:Item) =
         let pen = Pen(brush o.Stroke, o.Weight, lineCap=PenLineCap.Round, lineJoin=PenLineJoin.Round)
         let fill,r = brush o.Fill,Scene.bounds o
         let pt u v = Point(o.X+u*o.W,o.Y+v*o.H)
