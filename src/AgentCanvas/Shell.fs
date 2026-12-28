@@ -96,6 +96,13 @@ module Shell =
                             ContentControl.verticalContentAlignment VerticalAlignment.Stretch
                             ContentControl.content (board :> obj)
                         ]
+                        let scale z = board.ZoomAt(z,Rect(board.Bounds.Size).Center)
+                        floating HorizontalAlignment.Right VerticalAlignment.Bottom [
+                            action "less" "−" (fun () -> scale (board.Zoom / 1.2))
+                            action "zoom" (sprintf "%.0f%%" (board.Zoom*100.)) (fun () -> scale 1.)
+                            action "more" "＋" (fun () -> scale (board.Zoom * 1.2))
+                            action "fit" "适应" board.Fit
+                        ]
                         if not readOnly then
                             floating HorizontalAlignment.Left VerticalAlignment.Bottom [
                                 for redo in [false;true] do
@@ -146,6 +153,7 @@ type MainWindow(root:string) as this =
                 this.Step(e.Key=Key.Y || e.KeyModifiers.HasFlag KeyModifiers.Shift)
                 e.Handled <- true)
         this.Opened.Add(fun _ ->
+            board.Fit()
             if store.GetSetting("enabled","0")="1" then
                 task {
                     try do! server.Start(server.Endpoint.Port)
@@ -182,12 +190,14 @@ type MainWindow(root:string) as this =
             doc <- Scene.empty title
             this.Retry()
             board.Reset()
+            board.Fit()
 
     member _.OpenDocument key =
         if not unsaved then
             readOnly <- false
             doc <- store.Load key
             board.Reset()
+            board.Fit()
 
     member _.IsReadOnly = readOnly
     member _.OpenId (value:string) =
@@ -196,6 +206,7 @@ type MainWindow(root:string) as this =
             readOnly <- true
             doc <- snapshot
             board.Reset()
+            board.Fit()
             true
         | _ -> false
 
@@ -237,6 +248,9 @@ type MainWindow(root:string) as this =
             ]
 
     member _.Document = doc
+    member _.Fit() = board.Fit()
+    member _.ZoomAt(z,p) = board.ZoomAt(z,p)
+    member _.OnScreen p = board.OnScreen p
     member private _.Apply items =
         doc <- { doc with Version=doc.Version+1; Items=items }
         board.InvalidateVisual()

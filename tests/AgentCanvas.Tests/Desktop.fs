@@ -189,3 +189,33 @@ let T08_atomic_history () = ui (fun () ->
     Assert.Equal(latest,w.Document)
     Assert.True(latest.Version > first.Version)
     w.Close())
+
+let at (w:Window) x y =
+    (find "Board" w).TranslatePoint(Point(x,y),w).Value
+
+[<Fact>]
+let T09_zoom_anchor_pan_hit_test () = ui (fun () ->
+    let w = show (newStore())
+    let tile = find "tile_rect" w |> center w
+    for z in [0.5;1.;2.] do
+        w.NewDocument("缩放")
+        let p = at w 300. 222.
+        drag w tile p
+        let left = w.Document.Items[0]
+        w.ZoomAt(z,Point(300.,222.))
+        w.KeyPress(Key.Space,RawInputModifiers.None,PhysicalKey.Space," ")
+        drag w p (p+Vector(92.,58.))
+        w.KeyRelease(Key.Space,RawInputModifiers.None,PhysicalKey.Space," ")
+        Assert.Equal(left,w.Document.Items[0])
+        drag w (p+Vector(92.,58.)) (p+Vector(142.,78.))
+        Assert.Equal(left.X + 50./z,w.Document.Items[0].X, 3)
+        drag w tile (at w 810. 500.)
+        w.Fit()
+        let board = find "Board" w
+        for item in w.Document.Items do
+            Assert.True(Rect(board.Bounds.Size).Contains(w.OnScreen(Point(item.X,item.Y))))
+    w.NewDocument("空白")
+    w.Fit()
+    drag w tile (at w 420. 280.)
+    Assert.Single(w.Document.Items) |> ignore
+    w.Close())
