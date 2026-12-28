@@ -139,3 +139,70 @@ module LibraryDialogs =
                             confirm owner entry.Name (fun () -> shelf.DeleteEntry(k,key)))
                     ]
         ]
+
+    let importPreview owner (shelf:Shelf) (preview:LibraryPreview) notify =
+        let pack = preview.Package
+        let d = window "预览并导入图形库"
+        d.Width <- 620.
+        let packed = pack.Images |> Array.map (fun image -> image.Hash,image.Png) |> dict
+        let bitmaps = Collections.Generic.Dictionary<string,Imaging.Bitmap>()
+        let lookup key =
+            match bitmaps.TryGetValue key with
+            | true,image -> image
+            | _ ->
+                use stream = new IO.MemoryStream(packed[key],false)
+                let image = new Imaging.Bitmap(stream)
+                bitmaps.Add(key,image)
+                image
+        d.Closed.Add(fun _ -> for bitmap in bitmaps.Values do bitmap.Dispose())
+        let pending = pack.Items
+        let existing = shelf.Books |> Array.tryFind (fun book -> LibraryNames.same book.Name pack.Name)
+        let names = existing |> Option.map (fun book -> book.Entries |> Array.map (fun e -> e.Name)) |> Option.defaultValue [||]
+        let selected =
+            pending |> Array.mapi (fun i entry ->
+                let conflict = names |> Array.exists (LibraryNames.same entry.Name)
+                let title = text (entry.Name+" · "+entry.Category+(if conflict then " · 重名" else ""))
+                title.FontWeight <- FontWeight.SemiBold
+                let source = text entry.Source
+                source.FontSize <- 12.
+                source.MaxWidth <- 388.
+                let item = row [ Thumbnail(entry.Shape,lookup,92.,56.); panel [title;source] ]
+                CheckBox(Name="choose"+string i,IsChecked=Nullable true,Content=item))
+        let keep = CheckBox(Name="keepBoth",Content="遇到重名另存一份（不选则跳过）",IsChecked=Nullable false)
+        let status = text $"{pack.Name} · 可选 {pending.Length} 项 · 已跳过 {preview.Skipped.Length} 项"
+        let accept () =
+            let indices = selected |> Array.indexed |> Array.choose (fun (i,b) -> if b.IsChecked.GetValueOrDefault() then Some i else None) |> Set.ofArray
+            try
+                if indices.IsEmpty then raise(CanvasError "请至少选择一个组件。")
+                let count = shelf.Import(preview,indices,keep.IsChecked.GetValueOrDefault())
+                d.Close()
+                notify $"已导入 {count} 个组件，跳过 {indices.Count-count+preview.Skipped.Length} 个"
+            with
+            | CanvasError msg -> status.Text <- msg
+            | :? Microsoft.Data.Sqlite.SqliteException -> status.Text <- "保存失败，原图库未改动。"
+        let ok = control "acceptImport" "导入所选" accept
+        ok.Classes.Add "accent"
+        ok.IsEnabled <- selected.Length>0
+        let entries : Control list = [
+            for warning in preview.Warnings do text ("提示 · "+warning)
+            for skip in preview.Skipped do text ("已跳过 · "+skip)
+            for item in selected do item
+        ]
+        show owner d [
+            status
+            ScrollViewer(MaxHeight=335.,Content=panel entries)
+            keep
+            text "导入后默认仅自己可见。"
+            row [control "cancel" "取消" d.Close;ok]
+        ]
+
+    let pickImport (owner:Window) onPath notify =
+        task {
+            try
+                let format = FilePickerFileType("AgentCanvas 图形库",Patterns=[|"*.agentcanvaslib"|])
+                let! files = owner.StorageProvider.OpenFilePickerAsync(FilePickerOpenOptions(Title="导入图形库",FileTypeFilter=[|format|]))
+                if files.Count=1 then
+                    let path = files[0].TryGetLocalPath()
+                    if String.IsNullOrWhiteSpace path then notify "请选择本机文件。" else onPath path
+            with _ -> notify "导入失败，请检查文件。"
+        } |> ignore

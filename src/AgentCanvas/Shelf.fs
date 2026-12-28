@@ -98,4 +98,35 @@ type Shelf(store:Store) =
             |> Seq.distinct
             |> Seq.map (fun hash -> {Hash=hash;Png=store.GetImage hash})
             |> Array.ofSeq
-        {Format="agentcanvas-library";Version=1;Name=book.Name;Items=items;Images=images}
+        let pack = {Format="agentcanvas-library";Version=1;Name=book.Name;Items=items;Images=images}
+        PackageRules.validate pack
+        pack
+
+    member _.Import(preview:LibraryPreview, selection:Set<int>, keepBoth:bool) =
+        let pack = preview.Package
+        let existing = books |> Array.tryFind (fun b -> same b.Name pack.Name)
+        let book = existing |> Option.defaultWith (fun () -> {Key=Scene.id();Name=normalized pack.Name;Entries=[||]})
+        let names = Collections.Generic.HashSet<string>(book.Entries |> Array.map (fun e -> e.Name),StringComparer.OrdinalIgnoreCase)
+        let additions = ResizeArray<Symbol>()
+        for i in selection do
+            if i<0 || i>=pack.Items.Length then raise(CanvasError "组件编号无效。")
+            let item = pack.Items[i]
+            let label = normalized item.Name
+            if keepBoth || not(names.Contains label) then
+                let mutable name = label
+                let mutable n = 2
+                while not(names.Add name) do
+                    name <- label.Substring(0,min label.Length 72) + $" ({n})"
+                    n <- n+1
+                additions.Add { Key=Scene.id();Name=name;Category=normalized item.Category;Shared=false
+                                Source=item.Source;Shape=template [|item.Shape|] }
+        if additions.Count>0 then
+            let needed = additions |> Seq.collect (fun entry -> LibraryFormat.resources entry.Shape) |> Set.ofSeq
+            let updated = {book with Entries=Array.append book.Entries (additions.ToArray())}
+            checkUnique updated
+            store.Atomic(fun () ->
+                for image in pack.Images do
+                    if needed.Contains image.Hash then store.PutImage image.Png |> ignore
+                store.PutBook(updated.Key,Storage.encode updated))
+            refresh()
+        additions.Count

@@ -24,6 +24,7 @@
     <Compile Include="Draw.fs" />
     <Compile Include="Templates.fs" />
     <Compile Include="PackedLibrary.fs" />
+    <Compile Include="Importer.fs" />
     <Compile Include="Shelf.fs" />
     <Compile Include="LibraryDialogs.fs" />
     <Compile Include="Rendering.fs" />

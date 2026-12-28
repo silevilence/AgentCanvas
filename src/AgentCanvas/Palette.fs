@@ -130,7 +130,7 @@ module Palette =
             ])
         ] |> View.withKey ("list_"+state.Query)
 
-    let view (board:Board) (state:PaletteState) (background:IView list) manage =
+    let view (board:Board) (state:PaletteState) (background:IView list) importFile manage =
         Border.create [
             Border.dock Dock.Left
             Border.width (if state.Collapsed then 51. else 236.)
@@ -180,7 +180,18 @@ module Palette =
                             Border.borderBrush "#E5E8F1"
                             Border.borderThickness (Thickness(0.,1.,0.,0.))
                             Border.child (row 6. [
-                                button "libraries" "管理图库" "more" "管理图库" false false true manage
+                                Button.create [
+                                    Button.name "import"
+                                    Button.background "White"
+                                    Button.borderBrush "#D8DEEE"
+                                    Button.cornerRadius 8.
+                                    Button.width 160.
+                                    Button.height 36.
+                                    Button.horizontalContentAlignment HorizontalAlignment.Center
+                                    Button.content (row 6. [glyph "upload" ink 19.;heading "导入图形库" 13.])
+                                    Button.onClick ((fun _ -> importFile()),SubPatchOptions.Always)
+                                ] |> View.withKey "import"
+                                icon "libraries" "more" "管理图库" manage
                             ])
                         ]
                         yield! background

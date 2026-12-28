@@ -14,7 +14,7 @@ open Avalonia.FuncUI.Hosts
 open Avalonia.FuncUI.Types
 
 type Command =
-    | ManageLibrary | SaveSymbol
+    | ManageLibrary | SaveSymbol | ImportLibrary
     | Documents | New | Retry | Pair | Share | Step of redo:bool
     | ToggleLock | ReplaceImage | RemoveImage | InsertImage | CopyImage | CopyDocument
 
@@ -62,7 +62,7 @@ module Shell =
                     if not readOnly then
                         for o in doc.Items do
                             if o.Background then imageActions o.Locked (fun () -> dispatch ToggleLock) (fun () -> dispatch ReplaceImage) (fun () -> dispatch RemoveImage)
-                ] (fun () -> dispatch ManageLibrary)
+                ] (fun () -> dispatch ImportLibrary) (fun () -> dispatch ManageLibrary)
                 Grid.create [
                     Grid.children [
                         ContentControl.create [
@@ -284,10 +284,17 @@ type MainWindow(root:string) as this =
                 | _ -> this.Notify "无法读取图片，请检查文件、剪贴板或本机存储后重试。"
             } |> ignore
 
+    member _.ImportFile path =
+        try
+            let preview = Importer.read path
+            LibraryDialogs.importPreview this shelf preview this.Notify
+        with CanvasError reason -> this.Notify ("导入失败 · "+reason)
+
     member private _.Dispatch cmd =
         match cmd with
         | Step redo -> this.Step redo
         | Pair -> Connection.settings this store server (fun () -> mcpError <- false; this.Refresh())
+        | ImportLibrary -> LibraryDialogs.pickImport this this.ImportFile this.Notify
         | ManageLibrary -> LibraryDialogs.manage this shelf
         | SaveSymbol ->
             if not readOnly && not board.Busy && board.Selected.Length>0 then

@@ -273,3 +273,122 @@ let T31_pack_selected_library_offline () = ui (fun () ->
     evidence "31-static.agentcanvaslib" (IO.File.ReadAllBytes path)
     Assert.Equal(2,w.Shelf.Books.Length)
     w.Close())
+
+let samplePack () =
+    let dir = Environment.GetEnvironmentVariable "AGENTCANVAS_EVIDENCE"
+    let existing = if isNull dir then "" else IO.Path.Combine(dir,"31-static.agentcanvaslib")
+    if IO.File.Exists existing then IO.File.ReadAllBytes existing
+    else
+        let source = show (newStore())
+        let book = packedLibrary source
+        let bytes = (source.Shelf.Export book.Key).Bytes()
+        source.Close()
+        bytes
+
+[<Fact>]
+let T32_preview_select_and_merge_with_conflicts () = ui (fun () ->
+    let file = IO.Path.Combine(newStore(),"pair.agentcanvaslib")
+    let sample = samplePack()
+    IO.File.WriteAllBytes(file,sample)
+    let root = newStore()
+    let w = show root
+    let openFile () =
+        w.ImportFile file
+        child w
+    let cancel = openFile()
+    screenshot cancel "32-preview.png"
+    click cancel "cancel"
+    Assert.Empty w.Shelf.Books
+    let partial = openFile()
+    click partial "choose0"
+    click partial "acceptImport"
+    let second = Assert.Single w.Shelf.Symbols
+    Assert.False(second.Shared)
+    Assert.Equal("配图二",second.Name)
+    Assert.Equal("组合",second.Category)
+    Assert.Equal("本机自建",second.Source)
+    let merge = openFile()
+    click merge "acceptImport"
+    Assert.Equal(2,w.Shelf.Symbols.Length)
+    let again = openFile()
+    click again "keepBoth"
+    click again "acceptImport"
+    Assert.Equal(4,w.Shelf.Symbols.Length)
+    Assert.Equal(second,w.Shelf.Symbols[0])
+    place w second.Key 300. 310.
+    click w "ungroup"
+    let entries = w.Document.Items
+    Assert.Equal("image",entries[0].Kind)
+    Assert.Equal("rect",entries[1].Kind)
+    w.Close()
+    let r = show root
+    Assert.Equal<Item array>(entries,r.Document.Items)
+    Assert.Equal<byte array>(sample,IO.File.ReadAllBytes file)
+    screenshot r "32-reopened.png"
+    r.Close())
+
+[<Fact>]
+let T32_reject_damaged_missing_and_limits () = ui (fun () ->
+    let sample = samplePack()
+    let w = show (newStore())
+    w.Shelf.Create "原有库" |> ignore
+    let dir = newStore()
+    let file = IO.Path.Combine(dir,"invalid.agentcanvaslib")
+    let read () = Text.Json.Nodes.JsonNode.Parse(sample)
+    let bad (json:Text.Json.Nodes.JsonNode) =
+        IO.File.WriteAllText(file,json.ToJsonString())
+        w.ImportFile file
+        Assert.Empty(w.OwnedWindows)
+        Assert.Contains("导入",(find "notice" w :?> TextBlock).Text)
+        Assert.Equal("原有库",(Assert.Single w.Shelf.Books).Name)
+    let version = read()
+    version["version"] <- Text.Json.Nodes.JsonValue.Create 99
+    bad version
+    let missing = read()
+    missing["images"].AsArray().Clear()
+    bad missing
+    let external = read()
+    external["items"].[0].["shape"].["asset"] <- Text.Json.Nodes.JsonValue.Create "https://example.invalid/hidden.png"
+    bad external
+    let entries = read()
+    let list = entries["items"].AsArray()
+    while list.Count<256 do list.Add(list[1].DeepClone())
+    IO.File.WriteAllText(file,entries.ToJsonString())
+    let preview = Importer.read file
+    Assert.Equal(256,preview.Package.Items.Length)
+    list.Add(list[1].DeepClone())
+    bad entries
+    let broken = read()
+    broken["images"].[0].["png"] <- Text.Json.Nodes.JsonValue.Create "AAAA"
+    bad broken
+    IO.File.WriteAllText(file,"{broken")
+    Assert.Throws<CanvasError>(fun () -> Importer.read file |> ignore) |> ignore
+    w.Close())
+
+[<Fact>]
+let T32_limit_boundaries () = ui (fun () ->
+    let path = IO.Path.Combine(newStore(),"limits.agentcanvaslib")
+    let read () = Importer.read path |> ignore
+    let rectangle = Scene.shape "rect"
+    let pack shape =
+        { Format="agentcanvas-library";Version=1;Name="限额"; Images=[||]
+          Items=[|{Name="样本";Category="测试";Source="自制";Shape=shape}|] }
+    let check create limit =
+        IO.File.WriteAllBytes(path,(pack (create limit)).Bytes())
+        read()
+        IO.File.WriteAllBytes(path,(pack (create (limit+1))).Bytes())
+        Assert.Throws<CanvasError>(fun () -> read()) |> ignore
+    check (fun n -> Scene.group (Array.create (n-1) rectangle)) 4096
+    check (fun n -> {Scene.shape "pen" with Points=Array.init n (fun i -> {U=float i;V=0.})}) 100000
+    let baseBytes = (pack rectangle).Bytes()
+    do
+        use f = new IO.FileStream(path,IO.FileMode.Create)
+        f.Write(baseBytes)
+        let spaces = Array.create 65536 32uy
+        while f.Position<int64 LibraryFormat.maxBytes do
+            f.Write(spaces,0,min spaces.Length (LibraryFormat.maxBytes-int f.Position))
+    read()
+    do
+        use stream = new IO.FileStream(path,IO.FileMode.Append)
+        stream.WriteByte 32uy
+    Assert.Throws<CanvasError>(fun () -> read()) |> ignore)
