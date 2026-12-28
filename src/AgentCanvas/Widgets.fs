@@ -61,7 +61,7 @@ module Widgets =
                     ]
             ])
             Button.isEnabled enabled
-            Button.onClick (fun _ -> invoke())
+            Button.onClick ((fun _ -> invoke()),SubPatchOptions.Always)
         ] |> View.withKey name
 
     let action name label invoke = button name label "" label false false true invoke
@@ -120,7 +120,7 @@ module Widgets =
                                             Border.margin (Thickness(0.,0.,5.,7.))
                                             Border.background "#F6F7FA"
                                             Border.cornerRadius 8.
-                                            Border.onPointerPressed (fun e -> board.BeginPlace(Scene.shape key,e))
+                                            Border.onPointerPressed ((fun e -> board.BeginPlace(Scene.shape key,e)),SubPatchOptions.Always)
                                             Border.child (Grid.create [
                                                 Grid.horizontalAlignment HorizontalAlignment.Center
                                                 Grid.children [glyph key ink 23.]
@@ -136,7 +136,7 @@ module Widgets =
 
     let toolbar (board:Board) insertImage =
         floating HorizontalAlignment.Center VerticalAlignment.Top [
-            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"pen","画笔 P · 按 V 选择单笔";"high","高亮 M";"text","文字 T";"num","连续编号 N · 按 V 结束";"note","便签 S"] do
+            for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"pen","画笔 P · 按 V 选择单笔";"high","高亮 M";"text","文字 T";"num","连续编号 N · 按 V 结束";"note","便签 S";"grid","网格 G"] do
                 if key="rect" then sep()
                 button ("tool_"+key) tip key "" (board.Tool=key) false true (fun () -> board.SetTool key)
             icon "tool_image" "image" "插入图片 · 也可按 Ctrl+V 粘贴" insertImage
@@ -176,7 +176,7 @@ module Widgets =
             ] |> View.withKey "notice")
         ]
 
-    let properties (board:Board) =
+    let private shapeProperties (board:Board) =
         let first = if board.Selected.Length=0 then board.PenStyle else board.Selected[0]
         let changeWeight d = board.Style(fun o -> { o with Weight=max 1. (min 32. (o.Weight+d)) })
         floating HorizontalAlignment.Center VerticalAlignment.Bottom [
@@ -197,7 +197,7 @@ module Widgets =
                         Border.cornerRadius 9.
                         Border.background c
                     ])
-                    Button.onClick (fun _ -> board.Style(fun o -> {o with Stroke=c}))
+                    Button.onClick ((fun _ -> board.Style(fun o -> {o with Stroke=c})),SubPatchOptions.Always)
                 ] |> View.withKey ("color"+string i)
             if Scene.hasText first then
                 icon "editText" "text" "编辑文字" (fun () -> board.Edit(first,false))
@@ -230,3 +230,15 @@ module Widgets =
             if board.Selected.Length=0 then action "endPen" "完成" board.Reset
             else icon "delete" "trash" "删除 Delete" board.Delete
         ]
+
+    let properties (board:Board) =
+        match board.Selected with
+        | [|o|] when o.Kind="grid" ->
+            let row,col = board.CellPosition o
+            floating HorizontalAlignment.Center VerticalAlignment.Bottom [
+                button "editCell" "编辑单格 Enter" "pen" $"第 {row} 行 · 第 {col} 列" false false true (fun () -> board.GridDialog(Some o,true))
+                action "gridSettings" "说明与标号" (fun () -> board.GridDialog(Some o,false))
+                sep()
+                icon "delete" "trash" "删除网格" board.Delete
+            ]
+        | _ -> shapeProperties board

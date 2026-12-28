@@ -24,6 +24,10 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
     let mutable penStyle = { Scene.shape "pen" with Weight=3.; Stroke="#6345EC" }
     let mutable gesture = None
     let mutable editing = false
+    let mutable activeCell = "",1,1
+    let cellFor (o:Item) =
+        let id,r,c = activeCell
+        if id=o.Id && r<=o.Rows && c<=o.Columns then r,c else 1,1
     let mutable waiting : System.Threading.Tasks.TaskCompletionSource<unit> option = None
     let signal () =
         if not editing && gesture.IsNone then
@@ -184,6 +188,27 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
                     if isNew then add updated else change (fun a -> if a.Id=o.Id then updated else a)
                 this.Focus() |> ignore)
 
+    member _.CellPosition(o:Item) = cellFor o
+    member _.GridDialog(current:Item option,editCell:bool) =
+        if not (isReadOnly() || editing) then
+            editing <- true
+            let p = cursor
+            let owner = TopLevel.GetTopLevel this :?> Window
+            let finish result =
+                editing <- false
+                signal()
+                match result,current with
+                | Some grid,None -> add (Scene.at p grid)
+                | Some grid,Some old -> change (fun a -> if a.Id=old.Id then grid else a)
+                | None,None -> this.Reset()
+                | _ -> ()
+                this.Focus() |> ignore
+            match current with
+            | Some o when editCell ->
+                let row,col = cellFor o
+                GridDialogs.edit owner o row col finish
+            | _ -> GridDialogs.setup owner current finish
+
     member _.Group(split:bool) =
         if not (isReadOnly() || this.Busy) then
             let items = (getDoc()).Items
@@ -230,8 +255,14 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
                     | Some o when toggle ->
                         select (if selected o then selection.Remove o.Id else selection.Add o.Id)
                     | Some o ->
+                        if o.Kind="grid" then
+                            match Puzzle.cellAt p o with
+                            | Some(r,c) -> activeCell <- o.Id,r,c
+                            | None -> ()
                         if not (selected o) || e.KeyModifiers.HasFlag KeyModifiers.Alt then select (Set.singleton o.Id)
+                        elif o.Kind="grid" then refresh()
                         if Scene.hasText o && e.ClickCount=2 && selection.Count=1 then this.Edit(o,false)
+                        elif o.Kind="grid" && e.ClickCount=2 && selection.Count=1 then this.GridDialog(Some o, (Puzzle.cellAt p o).IsSome)
                         elif not (isReadOnly()) then gesture <- Some(Moving p)
                     | None ->
                         if not toggle then select Set.empty
@@ -276,6 +307,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         | Some(Placing(_,o)) when visible cursor -> add (Scene.centered cursor o)
         | Some(Placing(start,o)) when Scene.distance start cursor * zoom < 4. ->
             add (Scene.centered (world (Rect(this.Bounds.Size).Center)) o)
+        | Some(Drawing(_,o)) when o.Kind="grid" -> this.GridDialog(None,false)
         | Some(Drawing(p,o)) when o.Kind="num" ->
             let items = (getDoc()).Items
             let marker = Scene.centered p {o with Text=string (Scene.nextNumber items)}
@@ -306,6 +338,12 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         | _ when e.KeyModifiers.HasFlag KeyModifiers.Control -> ()
         | Key.Space -> space <- true
         | Key.F -> this.Fit()
+        | Key.G -> this.SetTool "grid"
+        | Key.Enter ->
+            match this.Selected with
+            | [|g|] when g.Kind="grid" -> this.GridDialog(Some g,true)
+            | [|o|] when Scene.hasText o -> this.Edit(o,false)
+            | _ -> ()
         | Key.N -> this.SetTool "num"
         | Key.M -> this.SetTool "high"
         | Key.P -> this.SetTool "pen"
@@ -351,6 +389,9 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             let o = preview item
             if active.Length>1 || not(Scene.isSegment o) || isReadOnly() then
                 ctx.DrawRectangle(null,border,(Scene.bounds o).Inflate(2./zoom))
+            if active.Length=1 && o.Kind="grid" then
+                let row,col = cellFor o
+                ctx.DrawRectangle(null,border,Puzzle.rect o row col,4.,4.)
             if active.Length=1 && not(isReadOnly()) then
                 for p in Scene.handles o do
                     ctx.DrawEllipse(Brushes.White,border,p,4.5/zoom,4.5/zoom)
@@ -361,5 +402,5 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
         | Some(Placing(_,o)) when visible cursor -> Draw.item lookup ctx (Scene.centered cursor o)
         | Some(Drawing(p,o)) when o.Kind="num" ->
             Draw.item lookup ctx (Scene.centered p { o with Text=string (Scene.nextNumber (getDoc()).Items) })
-        | Some(Drawing(p,o)) when not(Scene.hasText o) -> Draw.item lookup ctx (drawn p o)
+        | Some(Drawing(p,o)) when o.Kind<>"grid" && not(Scene.hasText o) -> Draw.item lookup ctx (drawn p o)
         | _ -> ()

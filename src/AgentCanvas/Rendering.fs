@@ -6,8 +6,6 @@ open Avalonia
 open Avalonia.Media
 open Avalonia.Media.Imaging
 
-exception CanvasError of string
-
 module Rendering =
     let extent (items:Item array) =
         if items.Length=0 then Rect(0.,0.,1.,1.)

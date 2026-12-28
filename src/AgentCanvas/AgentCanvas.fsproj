@@ -18,7 +18,9 @@
   <ItemGroup>
     <Compile Include="Scene.fs" />
     <Compile Include="Storage.fs" />
+    <Compile Include="Puzzle.fs" />
     <Compile Include="Dialogs.fs" />
+    <Compile Include="GridDialogs.fs" />
     <Compile Include="Draw.fs" />
     <Compile Include="Rendering.fs" />
     <Compile Include="Images.fs" />

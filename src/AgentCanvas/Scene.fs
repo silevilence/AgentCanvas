@@ -7,6 +7,9 @@ open Avalonia.Media
 /// Coordinates are relative to an item's top left, in canvas units.
 type Vertex = { U: float; V: float }
 
+exception CanvasError of string
+type Cell = { Value:string; Fill:string; Emphasis:bool }
+
 type Item =
     { Id: string
       Kind: string
@@ -21,6 +24,10 @@ type Item =
       FontSize: float
       Points: Vertex array
       Children: Item array
+      Rows: int
+      Columns: int
+      Labels: bool
+      Cells: Cell array
       SourceW: int
       SourceH: int
       Asset: string
@@ -39,6 +46,7 @@ module Scene =
     let rectangle x y =
         { Id = id(); Kind = "rect"; X = x; Y = y; W = 128.; H = 80.
           Stroke = "#292A3A"; Fill = "#FFFFFF"; Weight = 2.; Text=""; FontSize=22.; Points = [||]; Children=[||]
+          Rows=0; Columns=0; Labels=false; Cells=[||]
           Asset=""; SourceW=0; SourceH=0; Locked=false; Background=false }
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
     let rec move dx dy (o:Item) =
@@ -125,7 +133,7 @@ module Scene =
             let w = max 6. (if left then anchor.X-p.X else p.X-anchor.X)
             let h = max 6. (if top then anchor.Y-p.Y else p.Y-anchor.Y)
             let w,h =
-                if o.Kind="group" || o.Kind="image" || o.Kind="num" then
+                if List.contains o.Kind ["group";"image";"num";"grid"] then
                     let k = min (100000./max o.W o.H) (max (w/o.W) (h/o.H))
                     o.W*k,o.H*k
                 elif hasText o then

@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="Desktop.fs" />
     <Compile Include="Images.fs" />
+    <Compile Include="Grids.fs" />
     <Compile Include="Protocol.fs" />
   </ItemGroup>
 </Project>

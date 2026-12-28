@@ -53,6 +53,7 @@ module Draw =
         let pt u v = Point(o.X+u*o.W,o.Y+v*o.H)
         let poly pairs = pairs |> Array.map (fun (u,v) -> pt u v) |> polygon ctx fill pen
         match o.Kind with
+        | "grid" -> Puzzle.draw ctx o
         | "high" -> ctx.DrawRectangle(tint 95uy o.Stroke,null,r,3.,3.)
         | "num" ->
             ctx.DrawEllipse(Brushes.White,null,r)
