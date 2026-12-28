@@ -12,7 +12,7 @@ open Avalonia.FuncUI.DSL
 open Avalonia.FuncUI.Hosts
 open Avalonia.FuncUI.Types
 
-type Command = Documents | New | Retry | Pair | Share
+type Command = Documents | New | Retry | Pair | Share | Step of redo:bool
 
 module Shell =
     let heading (text:string) (size:float) =
@@ -31,7 +31,24 @@ module Shell =
             Button.onClick (fun _ -> invoke())
         ]
 
-    let view (doc:Document) (board:Board) unsaved (mcp:string) readOnly dispatch : IView =
+    let floating (x:HorizontalAlignment) (y:VerticalAlignment) (actions:IView list) =
+        Border.create [
+            Border.horizontalAlignment x
+            Border.verticalAlignment y
+            Border.margin (Thickness 20.)
+            Border.cornerRadius 13.
+            Border.background "White"
+            Border.borderBrush "#E7E6EF"
+            Border.borderThickness 1.
+            Border.padding 5.
+            Border.child (StackPanel.create [
+                StackPanel.orientation Orientation.Horizontal
+                StackPanel.spacing 3.
+                StackPanel.children actions
+            ])
+        ]
+
+    let view (doc:Document) (board:Board) unsaved (mcp:string) readOnly (history:History) dispatch : IView =
         DockPanel.create [
             DockPanel.background "White"
             DockPanel.children [
@@ -72,10 +89,24 @@ module Shell =
                         ]
                     ]
                 ]
-                ContentControl.create [
-                    ContentControl.horizontalContentAlignment HorizontalAlignment.Stretch
-                    ContentControl.verticalContentAlignment VerticalAlignment.Stretch
-                    ContentControl.content (board :> obj)
+                Grid.create [
+                    Grid.children [
+                        ContentControl.create [
+                            ContentControl.horizontalContentAlignment HorizontalAlignment.Stretch
+                            ContentControl.verticalContentAlignment VerticalAlignment.Stretch
+                            ContentControl.content (board :> obj)
+                        ]
+                        if not readOnly then
+                            floating HorizontalAlignment.Left VerticalAlignment.Bottom [
+                                for redo in [false;true] do
+                                    Button.create [
+                                        Button.name (if redo then "redo" else "undo")
+                                        Button.content (if redo then "重做" else "撤销")
+                                        Button.isEnabled (if redo then history.CanRedo else history.CanUndo)
+                                        Button.onClick (fun _ -> dispatch (Step redo))
+                                    ]
+                            ]
+                    ]
                 ]
             ]
         ]
@@ -94,6 +125,14 @@ type MainWindow(root:string) as this =
             store.Save d
             d
     let mutable readOnly = false
+    let histories = Collections.Generic.Dictionary<string,History>()
+    let history key =
+        match histories.TryGetValue key with
+        | true,h -> h
+        | _ ->
+            let h = History()
+            histories.Add(key,h)
+            h
     let board = Board((fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()),(fun () -> readOnly))
     do
         this.Title <- "AgentCanvas"
@@ -102,6 +141,10 @@ type MainWindow(root:string) as this =
         this.MinWidth <- 900.
         this.MinHeight <- 560.
         this.WindowStartupLocation <- WindowStartupLocation.CenterScreen
+        this.KeyDown.Add(fun e ->
+            if e.KeyModifiers.HasFlag KeyModifiers.Control && (e.Key=Key.Z || e.Key=Key.Y) then
+                this.Step(e.Key=Key.Y || e.KeyModifiers.HasFlag KeyModifiers.Shift)
+                e.Handled <- true)
         this.Opened.Add(fun _ ->
             if store.GetSetting("enabled","0")="1" then
                 task {
@@ -176,6 +219,7 @@ type MainWindow(root:string) as this =
 
     member private _.Dispatch cmd =
         match cmd with
+        | Step redo -> this.Step redo
         | Pair -> Connection.settings this store server (fun () -> mcpError <- false; this.Refresh())
         | Retry -> this.Retry()
         | _ when unsaved -> this.Retry()
@@ -193,10 +237,24 @@ type MainWindow(root:string) as this =
             ]
 
     member _.Document = doc
-    member private _.Commit items =
+    member private _.Apply items =
         doc <- { doc with Version=doc.Version+1; Items=items }
         board.InvalidateVisual()
         this.Retry()
+
+    member private _.Commit items =
+        if not readOnly then
+            (history doc.Id).Record doc.Items
+            this.Apply items
+
+    member private _.Step redo =
+        if not readOnly then
+            match (history doc.Id).Step(redo,doc.Items) with
+            | Some items ->
+                board.Reset()
+                this.Apply items
+            | None -> ()
+
     member private _.Refresh() =
         let state = if server.Running then "MCP 已开启" elif mcpError then "MCP 启动失败" else "MCP 未开启"
-        (this :> IViewHost).Update(Some(Shell.view doc board unsaved state readOnly this.Dispatch))
+        (this :> IViewHost).Update(Some(Shell.view doc board unsaved state readOnly (history doc.Id) this.Dispatch))

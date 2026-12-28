@@ -30,6 +30,30 @@ module Scene =
     let bounds (o:Item) = Rect(o.X,o.Y,o.W,o.H)
     let move dx dy (o:Item) = { o with X=o.X+dx; Y=o.Y+dy }
 
+/// One immutable scene per completed gesture. Panning and selection never enter history.
+type History() =
+    let mutable past : Item array list = []
+    let mutable future : Item array list = []
+
+    member _.Record items =
+        past <- items :: (past |> List.truncate 79)
+        future <- []
+
+    member _.Step(redo,current) =
+        match redo,past,future with
+        | false,h::rest,_ ->
+            past <- rest
+            future <- current::future
+            Some h
+        | true,_,h::rest ->
+            future <- rest
+            past <- current::past
+            Some h
+        | _ -> None
+
+    member _.CanUndo = not past.IsEmpty
+    member _.CanRedo = not future.IsEmpty
+
 module Draw =
     let brush (s:string) = SolidColorBrush(Color.Parse s)
     let item (ctx:DrawingContext) (o:Item) =

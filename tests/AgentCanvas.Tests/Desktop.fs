@@ -152,3 +152,40 @@ let T04_snapshots_are_frozen_and_revocable () = ui (fun () ->
     tx.Rollback()
     r.Retry()
     r.Close())
+
+[<Fact>]
+let T08_atomic_history () = ui (fun () ->
+    let w = show (newStore())
+    let place () = drag w (find "tile_rect" w |> center w) (Point(420.,310.))
+    let ctrl = RawInputModifiers.Control
+    let undo () = press w Key.Z ctrl
+    let redo () = press w Key.Y ctrl
+    place()
+    let first = w.Document
+    let a,b = Point(420.,310.),Point(640.,375.)
+    w.MouseDown(a,MouseButton.Left)
+    w.MouseMove b
+    press w Key.Escape RawInputModifiers.None
+    w.MouseUp(b,MouseButton.Left)
+    Assert.Equal(first,w.Document)
+    drag w a b
+    let moved = w.Document.Items[0]
+    press w Key.Delete RawInputModifiers.None
+    Assert.Empty(w.Document.Items)
+    undo()
+    Assert.Equal(moved,Assert.Single(w.Document.Items))
+    undo()
+    Assert.Equal(first.Items[0],Assert.Single(w.Document.Items))
+    undo()
+    undo()
+    Assert.Empty(w.Document.Items)
+    redo()
+    redo()
+    Assert.Equal(moved,Assert.Single(w.Document.Items))
+    undo()
+    place()
+    let latest = w.Document
+    redo()
+    Assert.Equal(latest,w.Document)
+    Assert.True(latest.Version > first.Version)
+    w.Close())
