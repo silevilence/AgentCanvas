@@ -888,3 +888,26 @@ let T05_limit_expanded_content_and_require_numeric_axes () = scenario (fun w c -
     good next
     Assert.Equal(before+1,w.Recent.Length)
 })
+
+[<Fact>]
+let T38_readme_examples_open_question_and_answer () = scenario (fun w c -> task {
+    let readme = IO.File.ReadAllText(IO.Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "README.md"))
+    let examples = Text.RegularExpressions.Regex.Matches(readme, @"(?s)```json\s*(.*?)```")
+    let invoke name (parameters:string) =
+        let args = JsonNode.Parse(parameters).AsObject() |> Seq.map (fun kv -> kv.Key,box kv.Value) |> List.ofSeq
+        call c name args
+    let! first = invoke "create_canvas" examples[0].Groups[1].Value
+    good first
+    let info = json first
+    let change =
+        examples[1].Groups[1].Value
+            .Replace("<editId>",info["editId"].GetValue<string>())
+            .Replace("<网格对象 ID>",info["items"].[0].["id"].GetValue<string>())
+    let! second = invoke "apply_changes" change
+    good second
+    for response,expected in [first,"?";second,"5"] do
+        Assert.IsType<ImageContentBlock>(response.Content[1]) |> ignore
+        Assert.True(w.OpenId((json response).["readId"].GetValue<string>()))
+        Assert.True(w.IsReadOnly)
+        Assert.Equal(expected,w.Document.Items[0].Cells[8].Value)
+})
