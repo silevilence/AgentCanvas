@@ -72,6 +72,10 @@ module internal Excalidraw =
         | "line" | "arrow" | "freedraw" | "draw" ->
             let isInk = kind="freedraw" || kind="draw"
             if isInk then warn "自由笔迹保留轨迹，笔压会简化。"
+            for field in ["startArrowhead";"endArrowhead"] do
+                let tip = str f field ""
+                if tip<>"" && tip<>"arrow" then warn "圆点、横线等特殊端点会改成普通箭头。"
+            if (Color.Parse fill).A>0uy then warn "折线与自由笔迹只保留轨迹，不保留内部填充。"
             let hasStart = not(String.IsNullOrEmpty(str f "startArrowhead" ""))
             let hasEnd =
                 if f.ContainsKey "endArrowhead" then not (String.IsNullOrEmpty(str f "endArrowhead" ""))

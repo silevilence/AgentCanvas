@@ -220,3 +220,14 @@ let T36_unknown_version_and_bad_siblings () = ui (fun () ->
     let before = File.ReadAllText unknown
     Assert.Throws<CanvasError>(fun () -> Importer.read unknown |> ignore) |> ignore
     Assert.Equal(before,File.ReadAllText unknown))
+
+[<Fact>]
+let T34_preview_explains_nonstandard_heads_and_closed_line_fill () = ui (fun () ->
+    let data = """{"type":"excalidrawlib","version":2,"libraryItems":[{"name":"箭头和填色","elements":[
+      {"type":"arrow","startArrowhead":"dot","endArrowhead":"bar","points":[[0,0],[100,40]]},
+      {"type":"line","backgroundColor":"#FF3300","points":[[0,0],[100,0],[50,100],[0,0]]}]}]}"""
+    let parsed = file data |> Importer.read
+    Assert.Single parsed.Package.Items |> ignore
+    let warnings = String.concat " " parsed.Warnings
+    Assert.Contains("端点",warnings)
+    Assert.Contains("折线",warnings))
