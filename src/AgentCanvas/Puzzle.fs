@@ -54,11 +54,14 @@ module Puzzle =
             fail $"格子越界。行应在 1 到 {o.Rows} 之间，列应在 1 到 {o.Columns} 之间。"
         (row-1)*o.Columns+col-1
 
+    let validateCell (cell:Cell) =
+        if isNull cell.Value || cell.Value.Length>8 || cell.Value.Contains('\n') || cell.Value.Contains('\r') then
+            fail "单格限一行，最多 8 个字符，长文字请写在说明里。"
+        if isNull cell.Fill || not (Color.TryParse cell.Fill |> fst) then fail "底色无效。"
+
     let change row col (cell:Cell) (o:Item) =
         let i = index o row col
-        if cell.Value.Length>8 || cell.Value.Contains('\n') || cell.Value.Contains('\r') then
-            fail "单格最多 8 个字符，长文字请写在说明里。"
-        if not (Color.TryParse cell.Fill |> fst) then fail "底色无效。"
+        validateCell cell
         {o with Cells=Array.updateAt i cell o.Cells}
 
     let cellAt (p:Point) (o:Item) =

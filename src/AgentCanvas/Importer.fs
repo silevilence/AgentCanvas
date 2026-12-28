@@ -57,7 +57,7 @@ module PackageRules =
             if o.Kind="grid" then
                 check (o.Rows>0 && o.Rows<=40 && o.Columns>0 && o.Columns<=40 &&
                        o.Rows*o.Columns=o.Cells.Length) "网格大小不正确。"
-                for c in o.Cells do check (c.Value.Length<=8 && color c.Fill) "格内数据无效。"
+                Array.iter Puzzle.validateCell o.Cells
                 Puzzle.describe o.Text o.Labels o |> ignore
             for child in o.Children do validateItem (level+1) child
         for entry in pack.Items do

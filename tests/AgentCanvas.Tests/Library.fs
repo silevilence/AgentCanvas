@@ -516,3 +516,18 @@ let T28_multiline_label_stays_inside_button () = ui (fun () ->
     Assert.True((Scene.bounds before).Contains(Scene.bounds label))
     screenshot w "28-lines.png"
     w.Close())
+
+[<Fact>]
+let T32_grid_import_rejects_multiline_cells () = ui (fun () ->
+    let path = IO.Path.Combine(newStore(),"grid.agentcanvaslib")
+    let grid = Puzzle.create 1 2 true "" 60.
+    let read text =
+        let cells = Array.create 2 {Puzzle.emptyCell with Value=text}
+        let pack =
+            { Format="agentcanvas-library";Version=1;Name="格子";Images=[||]
+              Items=[|{Name="演示";Category="填格";Source="自制";Shape={grid with Cells=cells}}|] }
+        IO.File.WriteAllBytes(path,pack.Bytes())
+        Importer.read path |> ignore
+    read "12345678"
+    for text in ["1\n2";"a\rb";"123456789"] do
+        Assert.Throws<CanvasError>(fun () -> read text) |> ignore)
