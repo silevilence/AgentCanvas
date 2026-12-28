@@ -45,7 +45,10 @@ let press (win:Window) key mods =
     if win.IsVisible then win.KeyRelease(key,mods,PhysicalKey.None,"")
     pump()
 
-let newStore () = System.IO.Directory.CreateTempSubdirectory("AgentCanvasTests-").FullName
+// Keep synthetic canvases in this test build's ignored output directory.
+let newStore () =
+    let dir = IO.Path.Combine(AppContext.BaseDirectory,"TestData",Guid.NewGuid().ToString("N"))
+    IO.Directory.CreateDirectory(dir).FullName
 let show root =
     let w = MainWindow(root)
     w.Show()
