@@ -113,6 +113,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
             |> Option.map (fun i -> Sizing(o,i))
         | _ -> None
 
+    member _.Lookup = lookup
     member _.Selected = (getDoc()).Items |> Array.filter selected
     member _.Tool = tool
     member _.SetTool value =
@@ -184,8 +185,7 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
                 match result with
                 | None -> if isNew then this.Reset()
                 | Some text ->
-                    let updated = Draw.withText text o
-                    if isNew then add updated else change (fun a -> if a.Id=o.Id then updated else a)
+                    if isNew then add (Draw.withText text o) else change (Labels.replace o text)
                 this.Focus() |> ignore)
 
     member _.CellPosition(o:Item) = cellFor o
@@ -261,7 +261,11 @@ type Board(lookup:string -> Imaging.Bitmap, getDoc:unit -> Document, commit:Item
                             | None -> ()
                         if not (selected o) || e.KeyModifiers.HasFlag KeyModifiers.Alt then select (Set.singleton o.Id)
                         elif o.Kind="grid" then refresh()
-                        if Scene.hasText o && e.ClickCount=2 && selection.Count=1 then this.Edit(o,false)
+                        let target =
+                            if e.ClickCount=2 && selection.Count=1 then
+                                Labels.atPoint p o |> Option.orElseWith (fun () -> Labels.tryFind o)
+                            else None
+                        if target.IsSome then this.Edit(target.Value,false)
                         elif o.Kind="grid" && e.ClickCount=2 && selection.Count=1 then this.GridDialog(Some o, (Puzzle.cellAt p o).IsSome)
                         elif not (isReadOnly()) then gesture <- Some(Moving p)
                     | None ->

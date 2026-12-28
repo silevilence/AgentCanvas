@@ -20,7 +20,7 @@ type Command =
 open Widgets
 
 module Shell =
-    let view (doc:Document) (board:Board) unsaved (mcp:string) readOnly (history:History) feedback dispatch : IView =
+    let view (doc:Document) (board:Board) palette unsaved (mcp:string) readOnly (history:History) feedback dispatch : IView =
         DockPanel.create [
             DockPanel.background "White"
             DockPanel.children [
@@ -57,7 +57,7 @@ module Shell =
                         ]
                     ])
                 ]
-                palette board [
+                Palette.view board palette [
                     if not readOnly then
                         for o in doc.Items do
                             if o.Background then imageActions o.Locked (fun () -> dispatch ToggleLock) (fun () -> dispatch ReplaceImage) (fun () -> dispatch RemoveImage)
@@ -129,6 +129,7 @@ type MainWindow(root:string) as this =
     let mutable feedback = ""
     let noticeTimer = DispatcherTimer(Interval=TimeSpan.FromSeconds 4.)
     let board = Board(store.Bitmap,(fun () -> doc),(fun items -> this.Commit items),(fun () -> this.Refresh()),(fun () -> readOnly))
+    let palette = PaletteState(fun () -> this.Refresh())
     let viewing key = not readOnly && doc.Id=key
     let server =
         LocalServer(store,
@@ -343,4 +344,4 @@ type MainWindow(root:string) as this =
 
     member private _.Refresh() =
         let state = if server.Running then "MCP 已开启" elif mcpError then "MCP 启动失败" else "MCP 未开启"
-        (this :> IViewHost).Update(Some(Shell.view doc board unsaved state readOnly (history doc.Id) feedback this.Dispatch))
+        (this :> IViewHost).Update(Some(Shell.view doc board palette unsaved state readOnly (history doc.Id) feedback this.Dispatch))

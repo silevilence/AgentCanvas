@@ -94,46 +94,6 @@ module Widgets =
           "line","直线"; "arrow","箭头"; "both","双向箭头"; "star","星形"
           "hex","六边形"; "cylinder","数据库"; "cloud","云"; "chat","对话框" ]
 
-    let palette (board:Board) (background:IView list) =
-        Border.create [
-            Border.dock Dock.Left
-            Border.width 236.
-            Border.padding (Thickness(16.,20.))
-            Border.borderBrush "#E6E7ED"
-            Border.borderThickness (Thickness(0.,0.,1.,0.))
-            Border.child (DockPanel.create [
-                DockPanel.children [
-                    yield! background
-                    StackPanel.create [
-                        StackPanel.spacing 15.
-                        StackPanel.children [
-                            heading "图形库" 16.
-                            heading "基础图形" 13.
-                            WrapPanel.create [
-                                WrapPanel.children [
-                                    for key,label in primitives do
-                                        Border.create [
-                                            Border.name ("tile_"+key)
-                                            Border.tip (label + " · 拖到画布或点击放入中心")
-                                            Border.width 45.
-                                            Border.height 42.
-                                            Border.margin (Thickness(0.,0.,5.,7.))
-                                            Border.background "#F6F7FA"
-                                            Border.cornerRadius 8.
-                                            Border.onPointerPressed ((fun e -> board.BeginPlace(Scene.shape key,e)),SubPatchOptions.Always)
-                                            Border.child (Grid.create [
-                                                Grid.horizontalAlignment HorizontalAlignment.Center
-                                                Grid.children [glyph key ink 23.]
-                                            ])
-                                        ] |> View.withKey ("tile_"+key)
-                                ]
-                            ]
-                        ]
-                    ]
-                ]
-            ])
-        ]
-
     let toolbar (board:Board) insertImage =
         floating HorizontalAlignment.Center VerticalAlignment.Top [
             for key,tip in ["select","选择 V";"hand","平移 H";"rect","矩形 R";"circle","椭圆 O";"arrow","箭头 A";"pen","画笔 P · 按 V 选择单笔";"high","高亮 M";"text","文字 T";"num","连续编号 N · 按 V 结束";"note","便签 S";"grid","网格 G"] do
@@ -199,8 +159,9 @@ module Widgets =
                     ])
                     Button.onClick ((fun _ -> board.Style(fun o -> {o with Stroke=c})),SubPatchOptions.Always)
                 ] |> View.withKey ("color"+string i)
-            if Scene.hasText first then
-                icon "editText" "text" "编辑文字" (fun () -> board.Edit(first,false))
+            match Labels.tryFind first with
+            | Some label when board.Selected.Length=1 -> icon "editText" "text" "编辑文字" (fun () -> board.Edit(label,false))
+            | _ -> ()
             if not (Scene.isSegment first || List.contains first.Kind ["text";"pen";"high";"num";"image"]) then
                 icon "fill" "paint" "填充 · 浅色／实色／透明／白色" (fun () ->
                     board.Style(fun o ->
